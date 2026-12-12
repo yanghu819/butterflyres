@@ -1,0 +1,20 @@
+# Python / caches
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Datasets, checkpoints, logs, secrets
+data/
+runs/
+checkpoints/
+*.pt
+*.pth
+*.safetensors
+*.parquet
+*.log
+*.zip
+.env
+*.token
+.agent-work/
+site.local.json
