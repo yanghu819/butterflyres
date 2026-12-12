@@ -22,7 +22,9 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 | Method | Hardware | `b500` | `b1000` | `b1500` | `b2000` | `b2500` | Final Val BPB (↓) | 22-Task CORE (↑) | Med s/st | Status |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.282` | Reference |
-| `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | *pending* | *pending* | *pending* | `3.79` | **Running** (step 2200/2750, ~40m left) |
+| `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12 21:12 CST; ckpt on ModelScope `runs/v56_sqrtnorm_so8_2p88b` |
+
+**Decision:** `butterfly_res` ($p=0$) beats `v56_sqrtnorm_so8` at 2.88B on both final val BPB (`0.755679` vs `0.757467`) and CORE (`23.64%` vs `23.43%`), and it is the variant with the 49B reference result. **`butterfly_res` is the 49.152B formal candidate.** Caveat: the `butterfly_res` 2.88B numbers come from the Overleaf reference (16 GPUs, other platform), not a rerun on gpu01.
 
 ## 4. NextTransformer 49.152B Formal Target (Current Upstream SOTA)
 
@@ -34,4 +36,11 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 | 12 | `attnres` | `0.66022` | `0.66296` | `34.00%` | Block AttnRes |
 | 20 | `dense_full` | `0.66446` | `0.66717` | `33.10%` | Dense Baseline |
 | **Target** | **`butterfly_res` ($p=0$ ref)** | **`0.65258`** | — | **`37.30%`** | Beats #1 `hydra` by `+0.26%` CORE / `-0.00241` BPB |
-| **Planned** | **2.88B Winner (`--formal`)** | *TBD* | *TBD* | *TBD* | Launch after 2.88B comparison completes |
+| **Ready** | **`butterfly_res` (`--formal`, 8× H200)** | *TBD* | *TBD* | *TBD* | Staged; blocked on free GPUs (see below) |
+
+## 5. 49.152B Formal Readiness (2026-12-13 00:00 CST)
+
+- Full ClimbMix: all 6,543 shards on gpu01; `prepare.py` passed; `verify_resources` OK (`native_manifest` sha256 `1c4ea657…`).
+- Admitted config `configs/residual/butterfly_res.json` + cost proof `evidence/costs/butterfly_res-2026-12-12/` (`4.7134 GF/t`, `+0.877%`).
+- Frozen source: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9`), plugin bytes identical on gpu01.
+- Launch: `run_butterfly_res_formal.sh` (refuses to start while other jobs hold GPUs). Estimated ~52 h on 8× H200 (46,875 × ~3.8 s + 189 val + 6 CORE).
