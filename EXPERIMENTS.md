@@ -22,7 +22,7 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 | Method | Hardware | `b500` | `b1000` | `b1500` | `b2000` | `b2500` | Final Val BPB (↓) | 22-Task CORE (↑) | Med s/st | Status |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.282` | Reference |
-| `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | `3.79` | **Running** (step 550+, `276.6k tok/s`, peak `83.7 GB`) |
+| `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | *pending* | *pending* | *pending* | *pending* | `3.79` | **Running** (step 1550+, passed Overleaf stop point s1550) |
 
 ## 4. NextTransformer 49.152B Formal Target (Current Upstream SOTA)
 
