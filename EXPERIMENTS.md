@@ -36,11 +36,12 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 | 12 | `attnres` | `0.66022` | `0.66296` | `34.00%` | Block AttnRes |
 | 20 | `dense_full` | `0.66446` | `0.66717` | `33.10%` | Dense Baseline |
 | **Target** | **`butterfly_res` ($p=0$ ref)** | **`0.65258`** | — | **`37.30%`** | Beats #1 `hydra` by `+0.26%` CORE / `-0.00241` BPB |
-| **Ready** | **`butterfly_res` (`--formal`, 8× H200)** | *TBD* | *TBD* | *TBD* | Staged; blocked on free GPUs (see below) |
+| **Running** | **`butterfly_res` (`--formal`, 8× H200)** | *running* | *running* | *running* | Launched 2026-12-13 11:25 CST (`--speedups exact`, `~3.69 s/step`, ~52h ETA) |
 
-## 5. 49.152B Formal Readiness (2026-12-13 00:00 CST)
+## 5. 49.152B Formal Run (`butterfly_res`, Launched 2026-12-13 11:25 CST)
 
 - Full ClimbMix: all 6,543 shards on gpu01; `prepare.py` passed; `verify_resources` OK (`native_manifest` sha256 `1c4ea657…`).
 - Admitted config `configs/residual/butterfly_res.json` + cost proof `evidence/costs/butterfly_res-2026-12-12/` (`4.7134 GF/t`, `+0.877%`).
 - Frozen source: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9`), plugin bytes identical on gpu01.
-- Launch: `run_butterfly_res_formal.sh` (refuses to start while other jobs hold GPUs). Estimated ~52 h on 8× H200 (46,875 × ~3.8 s + 189 val + 6 CORE).
+- 3-step `--formal` smoke verified: `--speedups exact` matches default loss to 1e-7, cuts peak VRAM `79.8 → 73.4 GB`, speeds up `3.98 → 3.69 s/step` (`284.2k tok/s`), checkpoint size `9.3 GB`.
+- Output: `/ssd/modelscope-cache/butterflyres_runs/butterfly_res_formal` (`--rolling-every 500 --rolling-keep 2`, 81 GB free on `/ssd`). Estimated ~52 h total on 8× H200 (46,875 updates + 189 val + 6 CORE-22).
