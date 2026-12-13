@@ -25,7 +25,7 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, prior Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.28` | Prior reference (unaudited) |
 | `v56_sqrtnorm_so8` ($p=0.5$, Node A) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12; ckpt on ModelScope (`dfd67e23…`) |
-| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | **`0.889290`** | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 500/2750; `-0.00361` vs `butterfly_res` `0.892901`, `-0.00917` vs `hydra` `0.898457` at `+0.027%` FLOPs) |
+| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | **`0.889290`** | **`0.831150`** | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 1300/2750; `-0.00273` vs `butterfly_res` `0.833875`, `-0.00758` vs `hydra` `0.838728` at `+0.027%` FLOPs) |
 
 **Selection Decision:** `butterfly_res` ($p=0$) outperformed `v56_sqrtnorm_so8` ($p=0.5$) at 2.88B on both annealed val BPB (`0.755679` vs `0.757467`) and 22-task CORE (`23.64%` vs `23.43%`), so `butterfly_res` was selected for the official 49.152B `--formal` run while Node B evaluates `butterfly_canon`.
 
@@ -37,7 +37,13 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 - **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false`)**:
   - `step 0`: `3.169118`
   - `step 250`: `0.979070` (published `hydra`: `0.984522`, `dense_full`: `0.995326`)
-  - `step 500`: `0.892901` (published `hydra`: `0.898457`, `dense_full`: `0.900919`; `checkpoint_00000500` saved)
+  - `step 500`: `0.892901` (published `hydra`: `0.898457`, `dense_full`: `0.900919`)
   - `step 750`: `0.855352`
-  - `step 1000`: `0.833875` (published `hydra`: `0.838728`, `dense_full`: `0.844877`; `checkpoint_00001000` saved)
+  - `step 1000`: `0.833875` (published `hydra`: `0.838728`, `dense_full`: `0.844877`)
+  - `step 1250`: `0.821129`
+  - `step 1500`: `0.811849`
+  - `step 1750`: `0.805042`
+  - `step 2000`: `0.799489`
+  - `step 2250`: `0.795191`
+  - `step 2500`: `0.792111` (published `hydra`: `0.796848`, `attnres_full_canon_abcd`: `0.799487`, `msar`: `0.801847`, `dense_full`: `0.806198`; rolling pruning verified with `checkpoint_00002000` & `checkpoint_00002500`, 61 GB steady free on `/ssd`)
   - *CORE-22 checkpoints (`8k, 16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
