@@ -55,7 +55,10 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 7000`: `0.767542`
   - `step 8000`: `0.764715` (#1 of all 52 models at step 8,000: `-0.00598` vs `hydra 0.770694`, `-0.00350` vs `ngram_canon_attnres 0.768214`, `-0.01022` vs `msar 0.774931`, `-0.01778` vs `dense_full 0.782491`; full resumable `checkpoint_00008000` + logs backed up on ModelScope)
   - `step 9000`: `0.762409`
-  - `step 10000`: **`0.760677`** (#1 of all 52 models at step 10,000: `-0.00394` vs `ngram_canon_attnres 0.764619`, `-0.00502` vs `hydra 0.765697`, `-0.00991` vs `msar 0.770584`, `-0.01817` vs `dense_full 0.778851`; full resumable `checkpoint_00010000` + logs backed up on ModelScope)
+  - `step 10000`: `0.760677` (#1 of all 52 models at step 10,000: `-0.00394` vs `ngram_canon_attnres 0.764619`, `-0.00502` vs `hydra 0.765697`, `-0.00991` vs `msar 0.770584`, `-0.01817` vs `dense_full 0.778851`; full resumable `checkpoint_00010000` + logs backed up on ModelScope)
+  - `step 11000`: `0.758407`
+  - `step 12000`: `0.756523`
+  - `step 13000`: **`0.754867`** (#1 of all 52 models at step 13,000: `-0.00481` vs `ngram_canon_attnres 0.759679`, `-0.00622` vs `hydra 0.761090`, `-0.01077` vs `msar 0.765632`, `-0.01970` vs `dense_full 0.774569`; full resumable `checkpoint_00013000` + logs backed up on ModelScope, SHA-256 `45b4904c…`)
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
   - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 52 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
   - *Remaining CORE-22 checkpoints (`16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
