@@ -37,7 +37,7 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 | 12 | `attnres` | `0.66022` | `0.66296` | `34.00%` | Block AttnRes |
 | 20 | `dense_full` | `0.66446` | `0.66717` | `33.10%` | Dense Baseline |
 | **Target** | **`butterfly_res` ($p=0$ ref)** | **`0.65258`** | — | **`37.30%`** | Beats #1 `hydra` by `+0.26%` CORE / `-0.00241` BPB |
-| **Running** | **`butterfly_res` (`--formal`, 8× H200)** | *running* | *running* | *running* | Launched 2026-12-13 11:25 CST (`--speedups exact`, `~3.69 s/step`, ~52h ETA) |
+| **Running** | **`butterfly_res` (`--formal`, 8× H200)** | *running* | *running* | *running* | Step 540/46,875: `v250=0.979070`, `v500=0.892901` (`-0.00556` vs `#1 hydra` `0.898457`), `3.68 s/st`, ckpt `9.6G` OK |
 
 ## 5. 49.152B Formal Run (`butterfly_res`, Launched 2026-12-13 11:25 CST)
 
