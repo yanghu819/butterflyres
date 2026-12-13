@@ -25,7 +25,7 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, prior Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.28` | Prior reference (unaudited) |
 | `v56_sqrtnorm_so8` ($p=0.5$, Node A) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12; ckpt on ModelScope (`dfd67e23…`) |
-| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 400/2750; train loss `-0.024` vs `butterfly_res` at step 200–300) |
+| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | **`0.889290`** | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 500/2750; `-0.00361` vs `butterfly_res` `0.892901`, `-0.00917` vs `hydra` `0.898457` at `+0.027%` FLOPs) |
 
 **Selection Decision:** `butterfly_res` ($p=0$) outperformed `v56_sqrtnorm_so8` ($p=0.5$) at 2.88B on both annealed val BPB (`0.755679` vs `0.757467`) and 22-task CORE (`23.64%` vs `23.43%`), so `butterfly_res` was selected for the official 49.152B `--formal` run while Node B evaluates `butterfly_canon`.
 
