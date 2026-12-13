@@ -25,19 +25,19 @@ Reproducible research repository and single source of truth for **ButterflyRes**
 - **Causality & optimizer routing**: `smoke` & `target` `causal_max_abs = 0.0`; all `residual_maps.*` parameters routed to `adamw` (`weight_decay = 0.0`) via upstream `optimizer.py`; `save -> reload -> eval` parity `0.0`.
 - **Upstream CI (CPU + H200 CUDA verified)**: `tests/test_butterfly_res.py` 10/10 passed on CPU-only & H200; `tests/test_butterfly_res_cuda.py` 3/3 passed on H200 (Triton vs pure-PyTorch forward & backward parity); full upstream fast CPU suite `1,066 passed, 0 failed`; `protocol.fingerprint`, `checks.changes`, `arena --scope`, and `docs/scripts/generate.py --check` all green.
 
-## Official 49.152B `--formal` Progress (`butterfly_res`, Early Prefix Only)
+## Official 49.152B `--formal` Progress (`butterfly_res`, In-Progress Prefix Only)
 
-Early periodic validation BPB (`41,943,040` tokens, `smoke: false`) compared against published upstream NextTransformer records at identical steps *(early prefix is indicative only; final 46,875-step audited BPB and 6-point full-prompt CORE-22 pending completion)*:
+Periodic validation BPB (`41,943,040` tokens, `smoke: false`) and full-prompt CORE-22 (`truncation: none`, `maxEvaluatedTokens: 5835`) compared against published upstream NextTransformer records at identical steps *(in-progress prefix only; final 46,875-step audited BPB and 6-point CORE-22 pending completion)*:
 
-| Method | `v1000` (↓) | `v2500` (↓) | `v4000` (↓) | `v5000` (↓) | `v5250` (↓) | Status |
+| Method | `v1000` (↓) | `v2500` (↓) | `v5000` (↓) | `v8000` (↓) | `CORE@8k` (↑) | Status |
 |---|---:|---:|---:|---:|---:|---|
-| **`butterfly_res` (this run, `--formal`)** | **`0.833875`** | **`0.792111`** | **`0.779149`** | **`0.773876`** | **`0.773130`** | Running (`step 5,280 / 46,875`) |
-| `ngram_canon_attnres` (upstream) | `0.834404` | `0.793559` | `0.781478` | `0.776682` | `0.775894` | Published (`35.51%` CORE, `0.65524` BPB) |
-| `hydra` (upstream #1) | `0.838728` | `0.796848` | `0.784289` | `0.779042` | `0.778284` | Published (`37.04%` CORE, `0.65499` BPB) |
-| `attnres_full_canon_abcd` (upstream) | `0.841256` | `0.799487` | `0.787514` | `0.782567` | `0.781368` | Published (`35.99%` CORE, `0.65775` BPB) |
-| `msar` (upstream #2) | `0.845157` | `0.801847` | `0.789198` | `0.783568` | `0.782789` | Published (`36.75%` CORE, `0.65828` BPB) |
-| `mhc` (upstream) | `0.846212` | `0.802008` | `0.788666` | `0.783597` | `0.782902` | Published (`35.33%` CORE, `0.65891` BPB) |
-| `dense_full` (upstream baseline) | `0.844877` | `0.806198` | `0.794860` | `0.790722` | `0.789488` | Published (`33.10%` CORE, `0.66446` BPB) |
+| **`butterfly_res` (this run, `--formal`)** | **`0.833875`** | **`0.792111`** | **`0.773876`** | **`0.764715`** | **`24.52%`** | Running (`step 8,000 / 46,875`) |
+| `hydra` (upstream #1) | `0.838728` | `0.796848` | `0.779042` | `0.770694` | `24.70%` | Published (`37.04%` CORE, `0.65499` BPB) |
+| `ngram_canon_attnres` (upstream) | `0.834404` | `0.793559` | `0.776682` | `0.768214` | `23.84%` | Published (`35.51%` CORE, `0.65524` BPB) |
+| `attnres_full_canon_abcd` (upstream) | `0.841256` | `0.799487` | `0.782567` | `0.772606` | `23.19%` | Published (`35.99%` CORE, `0.65775` BPB) |
+| `mhc` (upstream) | `0.846212` | `0.802008` | `0.783597` | `0.774409` | `23.42%` | Published (`35.33%` CORE, `0.65891` BPB) |
+| `msar` (upstream #2) | `0.845157` | `0.801847` | `0.783568` | `0.774931` | `22.09%` | Published (`36.75%` CORE, `0.65828` BPB) |
+| `dense_full` (upstream baseline) | `0.844877` | `0.806198` | `0.790722` | `0.782491` | `21.57%` | Published (`33.10%` CORE, `0.66446` BPB) |
 
 ## Data & Checkpoints
 

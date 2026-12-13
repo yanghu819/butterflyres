@@ -50,5 +50,10 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 3000`: `0.786417` (published `hydra`: `0.791541`, `ngram_canon_attnres`: `0.788407`, `dense_full`: `0.800716`)
   - `step 4000`: `0.779149` (published `hydra`: `0.784289`, `ngram_canon_attnres`: `0.781478`, `dense_full`: `0.794860`)
   - `step 5000`: `0.773876` (published `hydra`: `0.779042`, `ngram_canon_attnres`: `0.776682`, `msar`: `0.783568`, `dense_full`: `0.790722`)
-  - `step 5250`: **`0.773130`** (published `hydra`: `0.778284`, `-0.00515` BPB; `ngram_canon_attnres`: `0.775894`, `-0.00276` BPB; `dense_full`: `0.789488`, `-0.01636` BPB)
-  - *CORE-22 checkpoints (`8k, 16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
+  - `step 5250`: `0.773130` (published `hydra`: `0.778284`, `-0.00515` BPB; `ngram_canon_attnres`: `0.775894`, `-0.00276` BPB; `dense_full`: `0.789488`, `-0.01636` BPB)
+  - `step 6000`: `0.770683`
+  - `step 7000`: `0.767542`
+  - `step 8000`: **`0.764715`** (#1 of all 52 models at step 8,000: `-0.00598` vs `hydra 0.770694`, `-0.00350` vs `ngram_canon_attnres 0.768214`, `-0.01022` vs `msar 0.774931`, `-0.01778` vs `dense_full 0.782491`)
+- **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
+  - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 52 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
+  - *Remaining CORE-22 checkpoints (`16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
