@@ -25,15 +25,15 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, prior Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.28` | Prior reference (unaudited) |
 | `v56_sqrtnorm_so8` ($p=0.5$, Node A) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12; ckpt on ModelScope (`dfd67e23…`) |
-| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | **`0.889290`** | **`0.831150`** | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 1300/2750; `-0.00273` vs `butterfly_res` `0.833875`, `-0.00758` vs `hydra` `0.838728` at `+0.027%` FLOPs) |
+| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | **`0.889290`** | **`0.831150`** | **`0.809408`** | **`0.798451`** | **`0.790007`** | **`0.754250`** | `22.50%` | `6.71` | Done 2026-12-13; ckpt on ModelScope (`90bee841…`) |
 
-**Selection Decision:** `butterfly_res` ($p=0$) outperformed `v56_sqrtnorm_so8` ($p=0.5$) at 2.88B on both annealed val BPB (`0.755679` vs `0.757467`) and 22-task CORE (`23.64%` vs `23.43%`), so `butterfly_res` was selected for the official 49.152B `--formal` run while Node B evaluates `butterfly_canon`.
+**Selection Decision:** `butterfly_res` ($p=0$) outperformed `v56_sqrtnorm_so8` ($p=0.5$) at 2.88B on both annealed val BPB (`0.755679` vs `0.757467`) and 22-task CORE (`23.64%` vs `23.43%`), so `butterfly_res` was selected for the official 49.152B `--formal` run. At 2.88B on Node B, `butterfly_canon` achieved our lowest Val BPB (`0.754250`, `-0.00322` vs `v56_sqrtnorm_so8` and `-0.00210` at `b2500` vs `butterfly_res`) and gained `+1.61%` on HellaSwag / `+3.33%` on `bigbench_operators`, while single-seed 2.88B CORE-22 dipped to `22.50%` (driven largely by noisy `boolq` `-0.105` and `dyck` `-0.062`).
 
 ## 4. Official 49.152B `--formal` Run (`butterfly_res`, Node A 8× H200)
 
 - **Config & Cost Proof**: `configs/residual/butterfly_res.json` + `evidence/costs/butterfly_res-2026-12-12/` (`4.7134 GF/t`, `+0.877%` vs SSSL anchor).
-- **Frozen Fork Commit**: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests & docs at `c17ccde`).
-- **Execution**: 1 node × 8 H200, `--micro-batch 8 --eval-batch 8 --speedups exact --formal --resume auto --rolling-every 500 --rolling-keep 2`, BF16, SDPA, `PyTorch 2.9.1+cu128`. Steady-state `3.68 s/step` (`285k tok/s`, peak `73.4 GB`, checkpoint `9.6 GB`), ~52 h total ETA.
+- **Frozen Fork Commit**: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests & docs at `8bdf774`).
+- **Execution**: 1 node × 8 H200, `--micro-batch 8 --eval-batch 8 --speedups exact --formal --resume auto --rolling-every 500 --rolling-keep 2`, BF16, SDPA, `PyTorch 2.9.1+cu128`. Steady-state `3.68 s/step` (`285k tok/s`, peak `73.4 GB`, checkpoint `11 GB`), ~52 h total ETA.
 - **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false`)**:
   - `step 0`: `3.169118`
   - `step 250`: `0.979070` (published `hydra`: `0.984522`, `dense_full`: `0.995326`)
@@ -45,5 +45,9 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 1750`: `0.805042`
   - `step 2000`: `0.799489`
   - `step 2250`: `0.795191`
-  - `step 2500`: `0.792111` (published `hydra`: `0.796848`, `attnres_full_canon_abcd`: `0.799487`, `msar`: `0.801847`, `dense_full`: `0.806198`; rolling pruning verified with `checkpoint_00002000` & `checkpoint_00002500`, 61 GB steady free on `/ssd`)
+  - `step 2500`: `0.792111` (published `hydra`: `0.796848`, `ngram_canon_attnres`: `0.793559`, `dense_full`: `0.806198`)
+  - `step 3000`: `0.786417` (published `hydra`: `0.791541`, `ngram_canon_attnres`: `0.788407`, `dense_full`: `0.800716`)
+  - `step 4000`: `0.779149` (published `hydra`: `0.784289`, `ngram_canon_attnres`: `0.781478`, `dense_full`: `0.794860`)
+  - `step 5000`: `0.773876` (published `hydra`: `0.779042`, `ngram_canon_attnres`: `0.776682`, `msar`: `0.783568`, `dense_full`: `0.790722`)
+  - `step 5250`: **`0.773130`** (published `hydra`: `0.778284`, `-0.00515` BPB; `ngram_canon_attnres`: `0.775894`, `-0.00276` BPB; `dense_full`: `0.789488`, `-0.01636` BPB)
   - *CORE-22 checkpoints (`8k, 16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*

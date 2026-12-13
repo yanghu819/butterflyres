@@ -17,13 +17,13 @@ We propose adding **ButterflyRes** (`butterfly_res`, display family `residual`),
 ## Calibration & Frozen Fork Commit
 
 - **Project repository & artifacts**: [`yanghu819/butterflyres`](https://github.com/yanghu819/butterflyres) · Checkpoints & verified resources on ModelScope: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres)
-- **Fork branch & commits**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests, model card, source notes & generated tables at `8bdf774`)
+- **Fork branch & commits**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests, model card, source notes & generated tables at `dc32410`)
 - **Calibrated geometry** (`PyTorch 2.9.1+cu128`, `reference-aten-math-v2`):
   - `layers = 23`, `width = 1536`, `heads = 12`, `mlp_width = 6016`, `window_pattern = "L"`
   - `options = {"streams": 8, "groups": 24, "rank": 56}`
   - Parameters: `1,354,727,688`
   - Training FLOPs/token: `4.713380 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.672398 GFLOPs/token`, `unknown = {}`)
-- **Verification**: Passed `nexttransformer.checks.validate` (`smoke` & `target`, `causal_max_abs = 0.0`), `nexttransformer.protocol.fingerprint`, `nexttransformer.protocol.admission.admit_config`, `docs/scripts/generate.py --check`, `tests/test_butterfly_res.py` (10/10), and full upstream fast CPU CI (`1,066 passed, 0 failed`). CUDA Triton-vs-PyTorch parity tests (`tests/test_butterfly_res_cuda.py`) will also be executed on H200 before opening the formal PR.
+- **Verification**: Passed `nexttransformer.checks.validate` (`smoke` & `target`, `causal_max_abs = 0.0`), `nexttransformer.protocol.fingerprint`, `nexttransformer.protocol.admission.admit_config`, `docs/scripts/generate.py --check`, `tests/test_butterfly_res.py` (10/10 on CPU-only & H200), `tests/test_butterfly_res_cuda.py` (3/3 on H200, Triton-vs-PyTorch forward & backward gradient parity), and full upstream fast CPU CI (`1,066 passed, 0 failed`).
 
 ## Formal Run Plan
 

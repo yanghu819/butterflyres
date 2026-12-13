@@ -6,7 +6,7 @@ Reproducible research repository and single source of truth for **ButterflyRes**
 
 ## Links
 
-- **NextTransformer PR branch (fork)**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9`; tests & docs `c17ccde`)
+- **NextTransformer PR branch (fork)**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9`; tests, docs & GPU-verified CI at `dc32410`)
 - **Checkpoints & verified resources (ModelScope)**: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres)
 - **Upstream proposal draft**: [PROPOSAL_ISSUE_DRAFT.md](PROPOSAL_ISSUE_DRAFT.md)
 - **Live experiment log**: [EXPERIMENTS.md](EXPERIMENTS.md)
@@ -23,21 +23,21 @@ Reproducible research repository and single source of truth for **ButterflyRes**
 - **Zero edits to shared core files**: pure plugin under `nexttransformer/methods/butterfly_res/`.
 - **Cost proof (`PyTorch 2.9.1+cu128`, `reference-aten-math-v2`)**: `23L / D=1536 / FFN=6016`, `1,354,727,688` params, `4.7134 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.6724 GFLOPs/token`, `unknown = {}`).
 - **Causality & optimizer routing**: `smoke` & `target` `causal_max_abs = 0.0`; all `residual_maps.*` parameters routed to `adamw` (`weight_decay = 0.0`) via upstream `optimizer.py`; `save -> reload -> eval` parity `0.0`.
-- **Upstream CI (CPU fast suite)**: `tests/test_butterfly_res.py` 10/10 passed; full suite `1,066 passed, 0 failed`; `protocol.fingerprint`, `checks.changes`, and `arena --scope` all green. (CUDA Triton parity test `tests/test_butterfly_res_cuda.py` will also be executed on H200 prior to opening the formal PR.)
+- **Upstream CI (CPU + H200 CUDA verified)**: `tests/test_butterfly_res.py` 10/10 passed on CPU-only & H200; `tests/test_butterfly_res_cuda.py` 3/3 passed on H200 (Triton vs pure-PyTorch forward & backward parity); full upstream fast CPU suite `1,066 passed, 0 failed`; `protocol.fingerprint`, `checks.changes`, `arena --scope`, and `docs/scripts/generate.py --check` all green.
 
 ## Official 49.152B `--formal` Progress (`butterfly_res`, Early Prefix Only)
 
 Early periodic validation BPB (`41,943,040` tokens, `smoke: false`) compared against published upstream NextTransformer records at identical steps *(early prefix is indicative only; final 46,875-step audited BPB and 6-point full-prompt CORE-22 pending completion)*:
 
-| Method | `v250` (↓) | `v500` (↓) | `v750` (↓) | `v1000` (↓) | Status |
-|---|---:|---:|---:|---:|---|
-| **`butterfly_res` (this run, `--formal`)** | **`0.979070`** | **`0.892901`** | **`0.855352`** | **`0.833875`** | Running (`step 1,040 / 46,875`) |
-| `hydra` (upstream published) | `0.984522` | `0.898457` | — | `0.838728` | Published (`37.04%` final CORE) |
-| `attnres_full_canon_abcd` (upstream) | `0.981015` | `0.899395` | — | `0.841256` | Published (`35.99%` final CORE) |
-| `attnres` (upstream) | `0.984686` | `0.901601` | — | `0.843815` | Published (`34.00%` final CORE) |
-| `dense_full` (upstream baseline) | `0.995326` | `0.900919` | — | `0.844877` | Published (`33.10%` final CORE) |
-| `msar` (upstream) | `0.999438` | `0.906368` | — | `0.845157` | Published (`36.75%` final CORE) |
-| `mhc` (upstream) | `1.014167` | `0.909574` | — | `0.846212` | Published (`35.33%` final CORE) |
+| Method | `v1000` (↓) | `v2500` (↓) | `v4000` (↓) | `v5000` (↓) | `v5250` (↓) | Status |
+|---|---:|---:|---:|---:|---:|---|
+| **`butterfly_res` (this run, `--formal`)** | **`0.833875`** | **`0.792111`** | **`0.779149`** | **`0.773876`** | **`0.773130`** | Running (`step 5,280 / 46,875`) |
+| `ngram_canon_attnres` (upstream) | `0.834404` | `0.793559` | `0.781478` | `0.776682` | `0.775894` | Published (`35.51%` CORE, `0.65524` BPB) |
+| `hydra` (upstream #1) | `0.838728` | `0.796848` | `0.784289` | `0.779042` | `0.778284` | Published (`37.04%` CORE, `0.65499` BPB) |
+| `attnres_full_canon_abcd` (upstream) | `0.841256` | `0.799487` | `0.787514` | `0.782567` | `0.781368` | Published (`35.99%` CORE, `0.65775` BPB) |
+| `msar` (upstream #2) | `0.845157` | `0.801847` | `0.789198` | `0.783568` | `0.782789` | Published (`36.75%` CORE, `0.65828` BPB) |
+| `mhc` (upstream) | `0.846212` | `0.802008` | `0.788666` | `0.783597` | `0.782902` | Published (`35.33%` CORE, `0.65891` BPB) |
+| `dense_full` (upstream baseline) | `0.844877` | `0.806198` | `0.794860` | `0.790722` | `0.789488` | Published (`33.10%` CORE, `0.66446` BPB) |
 
 ## Data & Checkpoints
 
