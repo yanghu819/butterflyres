@@ -1,29 +1,44 @@
 # ButterflyRes (`yanghu819/butterflyres`)
 
-Single source of truth for **ButterflyRes** (`butterfly_res` & `v56_sqrtnorm_so8`): reproducing results on **NextTransformer**, comparing against current leaderboard SOTA, and preparing the upstream PR to `Interactive-Active-AI/NextTransformer`.
+Reproducible research repository and single source of truth for **ButterflyRes** (`butterfly_res`) and follow-up residual working-memory architectures on **NextTransformer** (`Interactive-Active-AI/NextTransformer`).
 
-## Structure
+> **Status & Provenance Note:** An official `--formal` 49.152B run of `butterfly_res` (`nextt-reference-50b-v1`, 46,875 updates, seed 42, pinned ClimbMix revision `915333b4…`, official 32K tokenizer `06258dc0…`, 189 validations, 6 full-prompt CORE-22 evaluations) is currently running. Only completed, audited measurements are claimed as formal results; early validation prefixes and archived prior notes in `overleaf/` are explicitly marked as non-final.
 
-- `overleaf/` — Verified snapshot downloaded from Overleaf (`nexttrans-butterfly`, revision `2026-12-12 17:20 CST`):
-  - `main.tex`, `BLOG_AND_REPRO.md`, `install_into_repos.sh`
-  - `nextt_butterfly_res/` — `butterfly_res` ($p=0$, verified 49.152B `#1`: `0.652582` Final BPB, `37.30%` 22-task CORE)
-  - `nextt_v56_sqrtnorm_so8/` — `v56_sqrtnorm_so8` ($p=0.5$, 9-line unified SO(8) + Walsh-8 + SqrtNorm, `+0.900%` FLOPs)
-  - `swe_v56_sqrtnorm/` — SWE-PreTrain 32K `#1` (`0.172399`)
-  - `verify/pre_scale_gate.py` — Pre-scale causal / FLOPs / optimizer / save-reload gate
+## Links
 
-## Target SOTA Comparison (NextTransformer Dense 49.152B)
+- **NextTransformer PR branch (fork)**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9`; tests & docs `c17ccde`)
+- **Checkpoints & verified resources (ModelScope)**: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres)
+- **Upstream proposal draft**: [PROPOSAL_ISSUE_DRAFT.md](PROPOSAL_ISSUE_DRAFT.md)
+- **Live experiment log**: [EXPERIMENTS.md](EXPERIMENTS.md)
 
-| Rank | Method | Final BPB (↓) | Val BPB (↓) | 22-Task CORE (↑) | Source |
-|---:|---|---:|---:|---:|---|
-| 1 | `hydra` | `0.65499` | `0.65775` | `37.04%` | Upstream `NextTransformer` |
-| 2 | `msar` | `0.65828` | `0.66104` | `36.75%` | Upstream `NextTransformer` |
-| 3 | `attnres_full_canon_abcd` | `0.65775` | `0.66052` | `35.99%` | Upstream `NextTransformer` |
-| 6 | `mhc` | `0.65891` | `0.66167` | `35.33%` | Upstream `NextTransformer` |
-| 12 | `attnres` | `0.66022` | `0.66296` | `34.00%` | Upstream `NextTransformer` |
-| 20 | `dense_full` | `0.66446` | `0.66717` | `33.10%` | Upstream `NextTransformer` |
-| **Target** | **`butterfly_res` ($p=0$)** | **`0.65258`** | — | **`37.30%`** | Overleaf reference |
-| **Target** | **`v56_sqrtnorm_so8` ($p=0.5$)** | *TBD* | *TBD* | *TBD* | 2.88B + 49.152B evaluation |
+## Repository Layout
+
+- `calibration/` — Official `nexttransformer.protocol.calibrate` outputs under audited `PyTorch 2.9.1+cu128` (`reference-aten-math-v2`) for `butterfly_res` (`+0.877%` FLOPs) and `v56_sqrtnorm_so8` (`+0.900%` FLOPs)
+- `experiments/butterfly_canon/` — Active 2.88B architecture iteration (`ButterflyRes` SO(8) + Walsh-8 write init + Canon A–D 4-tap causal depthwise convolutions, `+0.027%` FLOPs)
+- `overleaf/` — Archived prior technical note & reference code backup (`2026-12-12`; prior internal results are **not** claimed as official audited NextTransformer results and are being independently reproduced under `--formal`)
+- `EXPERIMENTS.md` — Verified gate results, 2.88B ablation results, and live 49.152B `--formal` progress
+
+## Verified Checklist (NextTransformer Compliance)
+
+- **Zero edits to shared core files**: pure plugin under `nexttransformer/methods/butterfly_res/`.
+- **Cost proof (`PyTorch 2.9.1+cu128`, `reference-aten-math-v2`)**: `23L / D=1536 / FFN=6016`, `1,354,727,688` params, `4.7134 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.6724 GFLOPs/token`, `unknown = {}`).
+- **Causality & optimizer routing**: `smoke` & `target` `causal_max_abs = 0.0`; all `residual_maps.*` parameters routed to `adamw` (`weight_decay = 0.0`) via upstream `optimizer.py`; `save -> reload -> eval` parity `0.0`.
+- **Upstream CI (CPU fast suite)**: `tests/test_butterfly_res.py` 10/10 passed; full suite `1,066 passed, 0 failed`; `protocol.fingerprint`, `checks.changes`, and `arena --scope` all green. (CUDA Triton parity test `tests/test_butterfly_res_cuda.py` will also be executed on H200 prior to opening the formal PR.)
+
+## Official 49.152B `--formal` Progress (`butterfly_res`, Early Prefix Only)
+
+Early periodic validation BPB (`41,943,040` tokens, `smoke: false`) compared against published upstream NextTransformer records at identical steps *(early prefix is indicative only; final 46,875-step audited BPB and 6-point full-prompt CORE-22 pending completion)*:
+
+| Method | `v250` (↓) | `v500` (↓) | `v750` (↓) | `v1000` (↓) | Status |
+|---|---:|---:|---:|---:|---|
+| **`butterfly_res` (this run, `--formal`)** | **`0.979070`** | **`0.892901`** | **`0.855352`** | **`0.833875`** | Running (`step 1,040 / 46,875`) |
+| `hydra` (upstream published) | `0.984522` | `0.898457` | — | `0.838728` | Published (`37.04%` final CORE) |
+| `attnres_full_canon_abcd` (upstream) | `0.981015` | `0.899395` | — | `0.841256` | Published (`35.99%` final CORE) |
+| `attnres` (upstream) | `0.984686` | `0.901601` | — | `0.843815` | Published (`34.00%` final CORE) |
+| `dense_full` (upstream baseline) | `0.995326` | `0.900919` | — | `0.844877` | Published (`33.10%` final CORE) |
+| `msar` (upstream) | `0.999438` | `0.906368` | — | `0.845157` | Published (`36.75%` final CORE) |
+| `mhc` (upstream) | `1.014167` | `0.909574` | — | `0.846212` | Published (`35.33%` final CORE) |
 
 ## Data & Checkpoints
 
-Large datasets and training checkpoints are stored outside git on ModelScope (`torushy/butterflyres`).
+Large datasets and training checkpoints are stored outside git on ModelScope: [`https://modelscope.cn/models/torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres).

@@ -1,48 +1,43 @@
 # ButterflyRes Experiments & Reproduction Log
 
-Single source of truth for all runs on `gpu01` (8× NVIDIA H200 141GB, `PyTorch 2.9.1+cu128`, `Triton 3.5.1`, `NCCL 2.27.5`).
+Single source of truth for all runs conducted on 8× NVIDIA H200 (141 GB) nodes (`PyTorch 2.9.1+cu128`, `Triton 3.5.1`, `NCCL 2.27.5`, BF16, SDPA).
 
-## 1. Pre-Scale Gate Verification (`pre_scale_gate.py`, 2026-12-12)
+## 1. Pre-Scale Gate & Calibration (`PyTorch 2.9.1+cu128`)
 
-Both plugins installed natively into `nexttransformer/methods/` (zero edits to shared `NextTransformer` core files) and verified against latest `Interactive-Active-AI/NextTransformer` HEAD:
+All plugins verified with zero edits to shared `NextTransformer` core files:
 
 | Method | Smoke Causal | Target Causal | Params | `b=512, T=2048` FLOPs | Δ vs Dense (`4.6724`) | `unknown` Ops | Opt Routing (`adamw wd=0`) | Save/Reload Diff |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `v56_sqrtnorm_so8` | `0.0` | `0.0` | `1,354,798,344` | `4.7144 GF/t` | `+0.900%` | `{}` | `369/369` | `0.0` |
 | `butterfly_res` | `0.0` | `0.0` | `1,354,727,688` | `4.7134 GF/t` | `+0.877%` | `{}` | `323/323` | `0.0` |
+| `v56_sqrtnorm_so8` | `0.0` | `0.0` | `1,354,798,344` | `4.7144 GF/t` | `+0.900%` | `{}` | `369/369` | `0.0` |
+| `butterfly_canon` | `0.0` | `0.0` | `1,348,027,144` | `4.6737 GF/t` | `+0.027%` | `{}` | `323/323` + Canon | `0.0` |
 
-## 2. Official Tokenizer & CORE Provenance
+## 2. Official Tokenizer, Data & CORE Provenance
 
-- **Tokenizer (`32,768` BPE)**: Trained on ClimbMix pinned revision `915333b4f8b8684f39aeaafea600fea6f43fb703` → SHA-256 `06258dc0044b6198c6fa8ba75c5b3bbaeaeab44f4804b464d9ce5f5e3797ec54` (**exact bit-for-bit match** with `TOKENIZER_SHA256`).
+- **Dataset**: `karpathy/climbmix-400b-shuffle` pinned revision `915333b4f8b8684f39aeaafea600fea6f43fb703` — all 6,543 shards verified by `nexttransformer.prepare` and `verify_resources` (`native_manifest.json` SHA-256 `1c4ea657b12ac04db6015e5b780768a42a0cc253d611f60058e93e44d762943a`).
+- **Tokenizer (`32,768` BPE)**: SHA-256 `06258dc0044b6198c6fa8ba75c5b3bbaeaeab44f4804b464d9ce5f5e3797ec54` (**exact bit-for-bit match** with `TOKENIZER_SHA256`).
 - **CORE-22 bundle**: SHA-256 `90a7c19e28ee7a52b4f6e1f87658deb9fde7f63deba2379045bdb1fe9ea5d200` (22 tasks verified).
-- **ModelScope Backup**: `https://modelscope.cn/models/torushy/butterflyres` (`resources/`).
+- **ModelScope Backup**: `https://modelscope.cn/models/torushy/butterflyres` (`resources/`, `runs/`).
 
 ## 3. NextTransformer 2.88B Unified Track (`2,500` base + `250` anneal = `2,750` steps + 22-task CORE)
 
-| Method | Hardware | `b500` | `b1000` | `b1500` | `b2000` | `b2500` | Final Val BPB (↓) | 22-Task CORE (↑) | Med s/st | Status |
+| Method | Node | `b500` | `b1000` | `b1500` | `b2000` | `b2500` | Final Val BPB (↓) | 22-Task CORE (↑) | Med s/st | Status |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `butterfly_res` ($p=0$, Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.282` | Reference |
-| `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12 21:12 CST; ckpt on ModelScope `runs/v56_sqrtnorm_so8_2p88b` |
-| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, gpu02) | 8× H200 | *running* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *running* | **Running** (launched 2026-12-13 11:46 CST; `+0.027%` FLOPs, `1.348B` params) |
+| `butterfly_res` ($p=0$, prior Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.28` | Prior reference (unaudited) |
+| `v56_sqrtnorm_so8` ($p=0.5$, Node A) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12; ckpt on ModelScope (`dfd67e23…`) |
+| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, Node B) | 8× H200 | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | `6.71` | **Running** (step 400/2750; train loss `-0.024` vs `butterfly_res` at step 200–300) |
 
-**Decision:** `butterfly_res` ($p=0$) beats `v56_sqrtnorm_so8` at 2.88B on both final val BPB (`0.755679` vs `0.757467`) and CORE (`23.64%` vs `23.43%`), and it is the variant with the 49B reference result. **`butterfly_res` is the 49.152B formal candidate.** Caveat: the `butterfly_res` 2.88B numbers come from the Overleaf reference (16 GPUs, other platform), not a rerun on gpu01.
+**Selection Decision:** `butterfly_res` ($p=0$) outperformed `v56_sqrtnorm_so8` ($p=0.5$) at 2.88B on both annealed val BPB (`0.755679` vs `0.757467`) and 22-task CORE (`23.64%` vs `23.43%`), so `butterfly_res` was selected for the official 49.152B `--formal` run while Node B evaluates `butterfly_canon`.
 
-## 4. NextTransformer 49.152B Formal Target (Current Upstream SOTA)
+## 4. Official 49.152B `--formal` Run (`butterfly_res`, Node A 8× H200)
 
-| Rank | Method | Final BPB (↓) | Val BPB (↓) | 22-Task CORE (↑) | Notes |
-|---:|---|---:|---:|---:|---|
-| 1 | `hydra` | `0.65499` | `0.65775` | `37.04%` | 27L AttnRes-Canon + 335M hashed n-gram tables |
-| 2 | `msar` | `0.65828` | `0.66104` | `36.75%` | Multi-stream AttnRes + temporal conv |
-| 6 | `mhc` | `0.65891` | `0.66167` | `35.33%` | Manifold-Constrained Hyper-Connections |
-| 12 | `attnres` | `0.66022` | `0.66296` | `34.00%` | Block AttnRes |
-| 20 | `dense_full` | `0.66446` | `0.66717` | `33.10%` | Dense Baseline |
-| **Target** | **`butterfly_res` ($p=0$ ref)** | **`0.65258`** | — | **`37.30%`** | Beats #1 `hydra` by `+0.26%` CORE / `-0.00241` BPB |
-| **Running** | **`butterfly_res` (`--formal`, 8× H200)** | *running* | *running* | *running* | Step 540/46,875: `v250=0.979070`, `v500=0.892901` (`-0.00556` vs `#1 hydra` `0.898457`), `3.68 s/st`, ckpt `9.6G` OK |
-
-## 5. 49.152B Formal Run (`butterfly_res`, Launched 2026-12-13 11:25 CST)
-
-- Full ClimbMix: all 6,543 shards on gpu01; `prepare.py` passed; `verify_resources` OK (`native_manifest` sha256 `1c4ea657…`).
-- Admitted config `configs/residual/butterfly_res.json` + cost proof `evidence/costs/butterfly_res-2026-12-12/` (`4.7134 GF/t`, `+0.877%`).
-- Frozen source: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9`), plugin bytes identical on gpu01.
-- 3-step `--formal` smoke verified: `--speedups exact` matches default loss to 1e-7, cuts peak VRAM `79.8 → 73.4 GB`, speeds up `3.98 → 3.69 s/step` (`284.2k tok/s`), checkpoint size `9.3 GB`.
-- Output: `/ssd/modelscope-cache/butterflyres_runs/butterfly_res_formal` (`--rolling-every 500 --rolling-keep 2`, 81 GB free on `/ssd`). Estimated ~52 h total on 8× H200 (46,875 updates + 189 val + 6 CORE-22).
+- **Config & Cost Proof**: `configs/residual/butterfly_res.json` + `evidence/costs/butterfly_res-2026-12-12/` (`4.7134 GF/t`, `+0.877%` vs SSSL anchor).
+- **Frozen Fork Commit**: `yanghu819/NextTransformer@butterfly-res` (`5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests & docs at `c17ccde`).
+- **Execution**: 1 node × 8 H200, `--micro-batch 8 --eval-batch 8 --speedups exact --formal --resume auto --rolling-every 500 --rolling-keep 2`, BF16, SDPA, `PyTorch 2.9.1+cu128`. Steady-state `3.68 s/step` (`285k tok/s`, peak `73.4 GB`, checkpoint `9.6 GB`), ~52 h total ETA.
+- **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false`)**:
+  - `step 0`: `3.169118`
+  - `step 250`: `0.979070` (published `hydra`: `0.984522`, `dense_full`: `0.995326`)
+  - `step 500`: `0.892901` (published `hydra`: `0.898457`, `dense_full`: `0.900919`; `checkpoint_00000500` saved)
+  - `step 750`: `0.855352`
+  - `step 1000`: `0.833875` (published `hydra`: `0.838728`, `dense_full`: `0.844877`; `checkpoint_00001000` saved)
+  - *CORE-22 checkpoints (`8k, 16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
