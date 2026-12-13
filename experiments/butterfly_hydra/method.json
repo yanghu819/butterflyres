@@ -1,0 +1,33 @@
+{
+  "name": "butterfly_hydra",
+  "family": "others",
+  "title": "ButterflyHydra (27L SO(8) Butterfly Working Memory + Subspace N-gram + Fused Canon A-D)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "rank": 56,
+    "canon_size": 4,
+    "ngram_orders": [2, 3],
+    "ngram_heads": 2,
+    "ngram_rows": 327680,
+    "ngram_dim": 512,
+    "ngram_init": 0.8
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 4,
+    "rank": 8,
+    "canon_size": 4,
+    "ngram_orders": [2, 3],
+    "ngram_heads": 2,
+    "ngram_rows": 257,
+    "ngram_dim": 16,
+    "ngram_init": 0.8
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4736,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

@@ -11,6 +11,7 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 | `butterfly_res` | `0.0` | `0.0` | `1,354,727,688` | `4.7134 GF/t` | `+0.877%` | `{}` | `323/323` | `0.0` |
 | `v56_sqrtnorm_so8` | `0.0` | `0.0` | `1,354,798,344` | `4.7144 GF/t` | `+0.900%` | `{}` | `369/369` | `0.0` |
 | `butterfly_canon` | `0.0` | `0.0` | `1,348,027,144` | `4.6737 GF/t` | `+0.027%` | `{}` | `323/323` + Canon | `0.0` |
+| `butterfly_hydra` (`26L / FFN 4736`) | `0.0` | *pending GPU* | `1,726,324,638` | `4.6920 GF/t` | `+0.420%` | `{}` | `365/365` + Canon + N-gram | `0.0` |
 
 ## 2. Official Tokenizer, Data & CORE Provenance
 
