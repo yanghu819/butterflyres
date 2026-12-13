@@ -23,6 +23,7 @@ Both plugins installed natively into `nexttransformer/methods/` (zero edits to s
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
 | `butterfly_res` ($p=0$, Overleaf ref) | 16 GPUs | `0.892599` | `0.834137` | `0.812504` | — | — | `0.755679` | `23.64%` | `2.282` | Reference |
 | `v56_sqrtnorm_so8` ($p=0.5$, gpu01) | 8× H200 | `0.891579` | `0.834300` | `0.812899` | `0.801221` | `0.793375` | `0.757467` | `23.43%` | `3.79` | Done 2026-12-12 21:12 CST; ckpt on ModelScope `runs/v56_sqrtnorm_so8_2p88b` |
+| `butterfly_canon` ($p=0$ + Walsh-8 + Canon A–D, gpu02) | 8× H200 | *running* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *running* | **Running** (launched 2026-12-13 11:46 CST; `+0.027%` FLOPs, `1.348B` params) |
 
 **Decision:** `butterfly_res` ($p=0$) beats `v56_sqrtnorm_so8` at 2.88B on both final val BPB (`0.755679` vs `0.757467`) and CORE (`23.64%` vs `23.43%`), and it is the variant with the 49B reference result. **`butterfly_res` is the 49.152B formal candidate.** Caveat: the `butterfly_res` 2.88B numbers come from the Overleaf reference (16 GPUs, other platform), not a rerun on gpu01.
 
