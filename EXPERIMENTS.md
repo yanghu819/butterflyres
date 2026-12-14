@@ -76,6 +76,8 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 30000`: `0.706388`
   - `step 31750`: `0.700291`
   - `step 32000`: **`0.699357`** (**#1 of all 51 models and first below `0.700` at 32k**: `-0.00551` vs `ngram_canon_attnres 0.704867`, `-0.00626` vs `hydra 0.705614`, `-0.00819` vs `canon_depth_lab 0.707543`, `-0.00914` vs `msar 0.708496`, `-0.00945` vs `mhc 0.708806`, `-0.01653` vs `dense_full 0.715891`; full resumable `checkpoint_00032000` + `core_00032000.json` + logs backed up on ModelScope, commit `4084d768…`)
+  - `step 33000`: `0.696102`
+  - `step 33500`: **`0.694394`** (**#1 of all 51 models**: `-0.00529` vs `ngram_canon_attnres 0.699686`, `-0.00579` vs `hydra 0.700181`, `-0.00903` vs `msar 0.703424`; `step 33,680 / 46,875` = `71.9%`)
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
   - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 51 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
   - **CORE #2 (`step 16,000`)**: **`25.76%`** (`0.257631`, `full_core: true`, `616.8s`) — **#1 of all 51 models at 16k** (`+0.63%` vs #2 `ngram_canon_attnres 25.14%`, `+1.19%` vs `hydra 24.57%`, `+1.78%` vs `attnres_full_canon_abcd 23.98%`, `+2.05%` vs `mhc 23.72%`, `+2.11%` vs `msar 23.65%`, `+3.26%` vs `dense_full 22.50%`).
@@ -101,4 +103,8 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 5000`: `0.767274` (#1 of all 52 models: `-0.00660` vs #2 `butterfly_res 0.773876`, `-0.00941` vs `ngram_canon_attnres 0.776682`, `-0.01177` vs `hydra 0.779042`, `-0.01629` vs `msar 0.783568`, `-0.02345` vs `dense_full 0.790722`; already lower than `ngram_canon_attnres` at 8,000 steps!)
   - `step 6000`: `0.763940`
   - `step 6500`: `0.762016` (`-0.00653` vs `butterfly_res 0.768548`; full resumable `checkpoint_00006500` `22.92 GB` + logs backed up on ModelScope, commit `f4902f71…`)
-  - `step 6750`: **`0.761601`** (**#1 of all 52 models**: `-0.00991` vs `ngram_canon_attnres 0.771508`, `-0.01183` vs `hydra 0.773430`, `-0.01593` vs `msar 0.777527`; `step 6,930 / 46,875`, CORE #1 `8k` pending ~`02:45 CST`)
+  - `step 6750`: `0.761601`
+  - `step 8000`: **`0.758152`** (**#1 of all 52 models at 8k**: `-0.00656` vs #2 `butterfly_res 0.764715`, `-0.01006` vs #3 `ngram_canon_attnres 0.768214`, `-0.01254` vs #4 `hydra 0.770694`, `-0.01678` vs `msar 0.774931`, `-0.02434` vs `dense_full 0.782494` — already lower than `msar`, `mhc`, `canon_depth_lab`, and `attnres_full_canon_abcd` at 16,000 steps; full resumable `checkpoint_00008000` `22 GB` + `core_00008000.json` + logs backed up on ModelScope, commit `aa1be390…`)
+- **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
+  - **CORE #1 (`step 8,000`)**: **`24.28%`** (`0.242816`, `full_core: true`, `814.7s`) — **#3 of all 52 models at 8k** (`#1 hydra 24.70%`, `#2 butterfly_res 24.52%`, `#3 butterfly_hydra 24.28%`, `#4 ngram_canon_attnres 23.84%`, `dense_full 21.57%`). Per-task vs `hydra` at 8k: `11W / 1T / 10L` (`coqa +5.81%`, `lsat_ar +5.43%`, `jeopardy +3.87%`, `wikidata +3.53%`, `openbook_qa +2.93%`, `hellaswag_zs +2.28%`, `hellaswag +2.12%`, `squad +0.77%`, `dyck 10.10%`), trailing overall by `0.42%` primarily due to a single noisy early-step `commonsense_qa` dip (`3.15%` vs `17.59%`).
+  - *Remaining CORE-22 checkpoints (`16k, 24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*

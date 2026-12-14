@@ -34,8 +34,8 @@ Periodic validation BPB (`41,943,040` tokens, `smoke: false`) and full-prompt CO
 
 | Method | `v8000` (↓) | `v16000` (↓) | `v24000` (↓) | `v32000` (↓) | `CORE@8k` (↑) | `CORE@16k` (↑) | `CORE@24k` (↑) | `CORE@32k` (↑) | Status |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **`butterfly_res` (this run, `--formal`)** | **`0.764715`** | **`0.749389`** | **`0.724958`** | **`0.699357`** | `24.52%` | **`25.76%`** | `28.34%` | **`32.26%`** | Running (`step 32,030 / 46,875`, **#1 BPB & #1 CORE@32k** of 51 models) |
-| **`butterfly_hydra` (this run, `--formal`)** | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | Running (`step 6,930 / 46,875`, `v6750=0.761601`, `-0.00991` vs `ngram_canon_attnres`, `-0.01183` vs `hydra`) |
+| **`butterfly_res` (this run, `--formal`)** | **`0.764715`** | **`0.749389`** | **`0.724958`** | **`0.699357`** | `24.52%` | **`25.76%`** | `28.34%` | **`32.26%`** | Running (`step 33,680 / 46,875`, `v33500=0.694394`, **#1 BPB & #1 CORE@32k** of 51 models) |
+| **`butterfly_hydra` (this run, `--formal`)** | **`0.758152`** | *pending* | *pending* | *pending* | `24.28%` | *pending* | *pending* | *pending* | Running (`step 8,110 / 46,875`, **#1 BPB@8k** `-0.01254` vs `hydra`, **#3 CORE@8k**) |
 | `hydra` (upstream #1) | `0.770694` | `0.756410` | `0.731680` | `0.705614` | **`24.70%`** | `24.57%` | **`28.52%`** | `30.98%` | Published (`37.04%` CORE, `0.65499` BPB) |
 | `canon_depth_lab` (upstream) | `0.773124` | `0.758661` | `0.734493` | `0.707543` | `23.31%` | `24.28%` | `26.85%` | `30.64%` | Published (`35.92%` CORE, `0.65799` BPB) |
 | `msar` (upstream #2) | `0.774931` | `0.760594` | `0.735540` | `0.708496` | `22.09%` | `23.65%` | `27.01%` | `30.54%` | Published (`36.75%` CORE, `0.65828` BPB) |
