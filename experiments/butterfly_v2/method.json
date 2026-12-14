@@ -1,0 +1,23 @@
+{
+  "name": "butterfly_v2",
+  "family": "residual",
+  "title": "Temporal ButterflyRes (Pure SO(8) Residual Working Memory with Causal Temporal Write)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "rank": 56,
+    "temporal_size": 4
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 4,
+    "rank": 8,
+    "temporal_size": 4
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4736,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
