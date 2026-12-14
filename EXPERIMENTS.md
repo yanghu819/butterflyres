@@ -65,7 +65,11 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 18000`: `0.742692`
   - `step 20000`: `0.736856` (#1 of all 52 models at step 20,000: `-0.00610` vs `ngram_canon_attnres 0.742952`, `-0.00727` vs `hydra 0.744130`, `-0.01095` vs `msar 0.747806`, `-0.01948` vs `dense_full 0.756336`; full resumable `checkpoint_00020000` + logs backed up on ModelScope, SHA-256 `11ca6ddf…`)
   - `step 22000`: `0.731828`
-  - `step 24000`: **`0.724958`** (#1 of all 52 models at step 24,000: `-0.00626` vs `ngram_canon_attnres 0.731215`, `-0.00672` vs `hydra 0.731680`, `-0.01058` vs `msar 0.735540`, `-0.01915` vs `dense_full 0.744111`; full resumable `checkpoint_00024000` + logs backed up on ModelScope, SHA-256 `382358fb…`)
+  - `step 24000`: `0.724958` (#1 of all 52 models at step 24,000: `-0.00626` vs `ngram_canon_attnres 0.731215`, `-0.00672` vs `hydra 0.731680`, `-0.01058` vs `msar 0.735540`, `-0.01915` vs `dense_full 0.744111`; full resumable `checkpoint_00024000` + logs backed up on ModelScope, SHA-256 `382358fb…`)
+  - `step 25000`: `0.721949`
+  - `step 26000`: `0.718758`
+  - `step 27000`: `0.715740`
+  - `step 27750`: **`0.713197`** (#1 of all 52 models at step 27,750: `-0.00607` vs `ngram_canon_attnres 0.719270`, `-0.00686` vs `hydra 0.720060`, `-0.01022` vs `msar 0.723418`, `-0.01803` vs `dense_full 0.731228`; full resumable `checkpoint_00027500` + logs backed up on ModelScope, SHA-256 `ed81b120…`)
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
   - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 52 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
   - **CORE #2 (`step 16,000`)**: **`25.76%`** (`0.257631`, `full_core: true`, `616.8s`) — **#1 of all 52 models at 16k** (`+0.63%` vs #2 `ngram_canon_attnres 25.14%`, `+1.19%` vs `hydra 24.57%`, `+1.78%` vs `attnres_full_canon_abcd 23.98%`, `+2.05%` vs `mhc 23.72%`, `+2.11%` vs `msar 23.65%`, `+3.26%` vs `dense_full 22.50%`).
@@ -79,4 +83,10 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 - **Execution**: 1 node × 8 H200, `--micro-batch 8 --eval-batch 8 --speedups exact --formal --resume auto --rolling-every 500 --rolling-keep 2`, BF16, SDPA, `PyTorch 2.9.1+cu128`. Steady-state `4.63 s/step` (`226k tok/s`, peak `95.0 GB`).
 - **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false`)**:
   - `step 0`: `3.168511`
-  - `step 250`: **`0.971523`** (`-0.00755` vs `butterfly_res 0.979070`, `-0.01300` vs `hydra 0.984522`, `-0.02380` vs `dense_full 0.995326`)
+  - `step 250`: `0.971523` (`-0.00755` vs `butterfly_res 0.979070`, `-0.01300` vs `hydra 0.984522`, `-0.02380` vs `dense_full 0.995326`)
+  - `step 500`: `0.886085` (`-0.00682` vs `butterfly_res 0.892901`, `-0.01237` vs `hydra 0.898457`)
+  - `step 1000`: `0.827503` (`-0.00637` vs `butterfly_res 0.833875`, `-0.00690` vs `ngram_canon_attnres 0.834404`, `-0.01123` vs `hydra 0.838728`)
+  - `step 2000`: `0.793158` (`-0.00633` vs `butterfly_res 0.799489`)
+  - `step 2500`: `0.785103` (`-0.00701` vs `butterfly_res 0.792111`, `-0.00846` vs `ngram_canon_attnres 0.793559`, `-0.01175` vs `hydra 0.796848`, `-0.02110` vs `dense_full 0.806198`)
+  - `step 3000`: **`0.779762`** (#1 of all 53 models: `-0.00666` vs #2 `butterfly_res 0.786417`, `-0.00865` vs `ngram_canon_attnres 0.788407`, `-0.01178` vs `hydra 0.791541`, `-0.02095` vs `dense_full 0.800716`; full resumable `checkpoint_00003000` + logs backed up on ModelScope)
+  - `step 3250`: **`0.777753`** (already below `#1 hydra`'s `step 5,250` `0.778284`!)
