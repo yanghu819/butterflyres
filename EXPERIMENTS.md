@@ -61,7 +61,9 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 13000`: `0.754867` (#1 of all 52 models at step 13,000: `-0.00481` vs `ngram_canon_attnres 0.759679`, `-0.00622` vs `hydra 0.761090`, `-0.01077` vs `msar 0.765632`, `-0.01970` vs `dense_full 0.774569`; full resumable `checkpoint_00013000` + logs backed up on ModelScope, SHA-256 `45b4904c…`)
   - `step 14000`: `0.752782`
   - `step 15000`: `0.751149`
-  - `step 16000`: **`0.749389`** (#1 of all 52 models at step 16,000: `-0.00593` vs `ngram_canon_attnres 0.755316`, `-0.00702` vs `hydra 0.756410`, `-0.01120` vs `msar 0.760594`, `-0.02033` vs `dense_full 0.769723`; full resumable `checkpoint_00016000` + logs backed up on ModelScope, SHA-256 `c3aef008…`)
+  - `step 16000`: `0.749389` (#1 of all 52 models at step 16,000: `-0.00593` vs `ngram_canon_attnres 0.755316`, `-0.00702` vs `hydra 0.756410`, `-0.01120` vs `msar 0.760594`, `-0.02033` vs `dense_full 0.769723`; full resumable `checkpoint_00016000` + logs backed up on ModelScope, SHA-256 `c3aef008…`)
+  - `step 18000`: `0.742692`
+  - `step 20000`: **`0.736856`** (#1 of all 52 models at step 20,000: `-0.00610` vs `ngram_canon_attnres 0.742952`, `-0.00727` vs `hydra 0.744130`, `-0.01095` vs `msar 0.747806`, `-0.01948` vs `dense_full 0.756336`; full resumable `checkpoint_00020000` + logs backed up on ModelScope, SHA-256 `11ca6ddf…`)
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
   - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 52 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
   - **CORE #2 (`step 16,000`)**: **`25.76%`** (`0.257631`, `full_core: true`, `616.8s`) — **#1 of all 52 models at 16k** (`+0.63%` vs #2 `ngram_canon_attnres 25.14%`, `+1.19%` vs `hydra 24.57%`, `+1.78%` vs `attnres_full_canon_abcd 23.98%`, `+2.05%` vs `mhc 23.72%`, `+2.11%` vs `msar 23.65%`, `+3.26%` vs `dense_full 22.50%`).
