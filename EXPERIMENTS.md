@@ -11,7 +11,7 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 | `butterfly_res` | `0.0` | `0.0` | `1,354,727,688` | `4.7134 GF/t` | `+0.877%` | `{}` | `323/323` | `0.0` |
 | `v56_sqrtnorm_so8` | `0.0` | `0.0` | `1,354,798,344` | `4.7144 GF/t` | `+0.900%` | `{}` | `369/369` | `0.0` |
 | `butterfly_canon` | `0.0` | `0.0` | `1,348,027,144` | `4.6737 GF/t` | `+0.027%` | `{}` | `323/323` + Canon | `0.0` |
-| `butterfly_hydra` (`26L / FFN 4736`) | `0.0` | *pending GPU* | `1,726,324,638` | `4.6920 GF/t` | `+0.420%` | `{}` | `365/365` + Canon + N-gram | `0.0` |
+| `butterfly_hydra` (`26L / FFN 4736`) | `0.0` | `0.0` (H200 BF16 parity `max_grad=4.88e-4`) | `1,726,324,638` | `4.6920 GF/t` | `+0.420%` | `{}` | `365/365` + Canon + N-gram | `0.0` |
 
 ## 2. Official Tokenizer, Data & CORE Provenance
 
@@ -63,8 +63,20 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 15000`: `0.751149`
   - `step 16000`: `0.749389` (#1 of all 52 models at step 16,000: `-0.00593` vs `ngram_canon_attnres 0.755316`, `-0.00702` vs `hydra 0.756410`, `-0.01120` vs `msar 0.760594`, `-0.02033` vs `dense_full 0.769723`; full resumable `checkpoint_00016000` + logs backed up on ModelScope, SHA-256 `c3aef008…`)
   - `step 18000`: `0.742692`
-  - `step 20000`: **`0.736856`** (#1 of all 52 models at step 20,000: `-0.00610` vs `ngram_canon_attnres 0.742952`, `-0.00727` vs `hydra 0.744130`, `-0.01095` vs `msar 0.747806`, `-0.01948` vs `dense_full 0.756336`; full resumable `checkpoint_00020000` + logs backed up on ModelScope, SHA-256 `11ca6ddf…`)
+  - `step 20000`: `0.736856` (#1 of all 52 models at step 20,000: `-0.00610` vs `ngram_canon_attnres 0.742952`, `-0.00727` vs `hydra 0.744130`, `-0.01095` vs `msar 0.747806`, `-0.01948` vs `dense_full 0.756336`; full resumable `checkpoint_00020000` + logs backed up on ModelScope, SHA-256 `11ca6ddf…`)
+  - `step 22000`: `0.731828`
+  - `step 24000`: **`0.724958`** (#1 of all 52 models at step 24,000: `-0.00626` vs `ngram_canon_attnres 0.731215`, `-0.00672` vs `hydra 0.731680`, `-0.01058` vs `msar 0.735540`, `-0.01915` vs `dense_full 0.744111`; full resumable `checkpoint_00024000` + logs backed up on ModelScope, SHA-256 `382358fb…`)
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
   - **CORE #1 (`step 8,000`)**: **`24.52%`** (`0.245196`, `full_core: true`, `620.3s`) — #2 of all 52 models at 8k and #1 pure residual method (`+2.95%` vs `dense_full 21.57%`, `+2.43%` vs `msar 22.09%`, `+1.83%` vs `attnres 22.69%`, `+1.10%` vs `mhc 23.42%`, `+0.68%` vs `ngram_canon_attnres 23.84%`, `-0.18%` vs `hydra 24.70%`).
   - **CORE #2 (`step 16,000`)**: **`25.76%`** (`0.257631`, `full_core: true`, `616.8s`) — **#1 of all 52 models at 16k** (`+0.63%` vs #2 `ngram_canon_attnres 25.14%`, `+1.19%` vs `hydra 24.57%`, `+1.78%` vs `attnres_full_canon_abcd 23.98%`, `+2.05%` vs `mhc 23.72%`, `+2.11%` vs `msar 23.65%`, `+3.26%` vs `dense_full 22.50%`).
-  - *Remaining CORE-22 checkpoints (`24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
+  - **CORE #3 (`step 24,000`)**: **`28.34%`** (`0.283427`, `full_core: true`, `615.4s`) — **#2 of all 52 models / #1 pure residual at 24k** (`+4.33%` vs `dense_full 24.01%`, `+1.57%` vs `attnres 26.78%`, `+1.33%` vs `msar 27.01%`, `+0.45%` vs `mhc 27.89%` & `attnres_full_canon_abcd 27.89%`, `+0.41%` vs `ngram_canon_attnres 27.93%`, `-0.18%` vs `hydra 28.52%`).
+  - *Remaining CORE-22 checkpoints (`32k, 40k, 46,875`) and final independent BPB pending completion.*
+
+## 5. Official 49.152B `--formal` Run (`butterfly_hydra`, Node B 8× H200)
+
+- **Config & Cost Proof**: `configs/others/butterfly_hydra.json` + `evidence/costs/butterfly_hydra-2026-12-14/` (`26L / FFN 4736`, `1,726,324,638` params, `4.6920 GF/t`, `+0.420%` vs SSSL anchor, `unknown={}`, `admit_config` passed).
+- **Frozen Fork Commit**: `yanghu819/NextTransformer@butterfly-hydra` (`6a0daee`).
+- **Execution**: 1 node × 8 H200, `--micro-batch 8 --eval-batch 8 --speedups exact --formal --resume auto --rolling-every 500 --rolling-keep 2`, BF16, SDPA, `PyTorch 2.9.1+cu128`. Steady-state `4.63 s/step` (`226k tok/s`, peak `95.0 GB`).
+- **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false`)**:
+  - `step 0`: `3.168511`
+  - `step 250`: **`0.971523`** (`-0.00755` vs `butterfly_res 0.979070`, `-0.01300` vs `hydra 0.984522`, `-0.02380` vs `dense_full 0.995326`)
