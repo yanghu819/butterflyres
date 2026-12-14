@@ -15,8 +15,9 @@ Reproducible research repository and single source of truth for **ButterflyRes**
 
 ## Repository Layout
 
-- `calibration/` — Official `nexttransformer.protocol.calibrate` outputs under audited `PyTorch 2.9.1+cu128` (`reference-aten-math-v2`) for `butterfly_res` (`+0.877%` FLOPs) and `v56_sqrtnorm_so8` (`+0.900%` FLOPs)
-- `experiments/butterfly_canon/` — Active 2.88B architecture iteration (`ButterflyRes` SO(8) + Walsh-8 write init + Canon A–D 4-tap causal depthwise convolutions, `+0.027%` FLOPs)
+- `calibration/` — Official `nexttransformer.protocol.calibrate` outputs under audited `PyTorch 2.9.1+cu128` (`reference-aten-math-v2`) for `butterfly_res` (`+0.877%` FLOPs), `v56_sqrtnorm_so8` (`+0.900%` FLOPs), and `butterfly_hydra` (`+0.420%` FLOPs)
+- `experiments/butterfly_canon/` — Completed 2.88B architecture iteration (`ButterflyRes` SO(8) + Walsh-8 write init + Canon A–D 4-tap causal depthwise convolutions, `+0.027%` FLOPs)
+- `experiments/butterfly_v2/` — Next-gen pure-residual Temporal ButterflyRes (`26L / FFN 4736`, `+0.038%` FLOPs, zero N-gram tables, fused Triton `SiLU+RMSNorm` + `triton_canon4`, CPU-verified, pending GPU parity & scaling)
 - `overleaf/` — Archived prior technical note & reference code backup (`2026-12-12`; prior internal results are **not** claimed as official audited NextTransformer results and are being independently reproduced under `--formal`)
 - `EXPERIMENTS.md` — Verified gate results, 2.88B ablation results, and live 49.152B `--formal` progress
 
@@ -31,16 +32,17 @@ Reproducible research repository and single source of truth for **ButterflyRes**
 
 Periodic validation BPB (`41,943,040` tokens, `smoke: false`) and full-prompt CORE-22 (`truncation: none`, `maxEvaluatedTokens: 5835`) compared against published upstream NextTransformer records at identical steps *(in-progress prefix only; final 46,875-step audited BPB and 6-point CORE-22 pending completion)*:
 
-| Method | `v8000` (↓) | `v16000` (↓) | `v24000` (↓) | `CORE@8k` (↑) | `CORE@16k` (↑) | `CORE@24k` (↑) | Status |
-|---|---:|---:|---:|---:|---:|---:|---|
-| **`butterfly_res` (this run, `--formal`)** | **`0.764715`** | **`0.749389`** | **`0.724958`** | **`24.52%`** | **`25.76%`** | **`28.34%`** | Running (`step 27,960 / 46,875`, `v27750=0.713197`, #1 BPB) |
-| **`butterfly_hydra` (this run, `--formal`)** | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | Running (`step 3,460 / 46,875`, `v3000=0.779762`, `-0.00666` vs `butterfly_res`, `-0.01178` vs `hydra`) |
-| `hydra` (upstream #1) | `0.770694` | `0.756410` | `0.731680` | `24.70%` | `24.57%` | `28.52%` | Published (`37.04%` CORE, `0.65499` BPB) |
-| `ngram_canon_attnres` (upstream) | `0.768214` | `0.755316` | `0.731215` | `23.84%` | `25.14%` | `27.93%` | Published (`35.51%` CORE, `0.65524` BPB) |
-| `attnres_full_canon_abcd` (upstream) | `0.772606` | `0.758901` | `0.734323` | `23.19%` | `23.98%` | `27.89%` | Published (`35.99%` CORE, `0.65775` BPB) |
-| `mhc` (upstream) | `0.774409` | `0.760442` | `0.735880` | `23.42%` | `23.72%` | `27.89%` | Published (`35.33%` CORE, `0.65891` BPB) |
-| `msar` (upstream #2) | `0.774931` | `0.760594` | `0.735540` | `22.09%` | `23.65%` | `27.01%` | Published (`36.75%` CORE, `0.65828` BPB) |
-| `dense_full` (upstream baseline) | `0.782491` | `0.769723` | `0.744111` | `21.57%` | `22.50%` | `24.01%` | Published (`33.10%` CORE, `0.66446` BPB) |
+| Method | `v8000` (↓) | `v16000` (↓) | `v24000` (↓) | `v32000` (↓) | `CORE@8k` (↑) | `CORE@16k` (↑) | `CORE@24k` (↑) | `CORE@32k` (↑) | Status |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`butterfly_res` (this run, `--formal`)** | **`0.764715`** | **`0.749389`** | **`0.724958`** | **`0.699357`** | `24.52%` | **`25.76%`** | `28.34%` | **`32.26%`** | Running (`step 32,030 / 46,875`, **#1 BPB & #1 CORE@32k** of 51 models) |
+| **`butterfly_hydra` (this run, `--formal`)** | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | *pending* | Running (`step 6,930 / 46,875`, `v6750=0.761601`, `-0.00991` vs `ngram_canon_attnres`, `-0.01183` vs `hydra`) |
+| `hydra` (upstream #1) | `0.770694` | `0.756410` | `0.731680` | `0.705614` | **`24.70%`** | `24.57%` | **`28.52%`** | `30.98%` | Published (`37.04%` CORE, `0.65499` BPB) |
+| `canon_depth_lab` (upstream) | `0.773124` | `0.758661` | `0.734493` | `0.707543` | `23.31%` | `24.28%` | `26.85%` | `30.64%` | Published (`35.92%` CORE, `0.65799` BPB) |
+| `msar` (upstream #2) | `0.774931` | `0.760594` | `0.735540` | `0.708496` | `22.09%` | `23.65%` | `27.01%` | `30.54%` | Published (`36.75%` CORE, `0.65828` BPB) |
+| `ngram_canon_attnres` (upstream) | `0.768214` | `0.755316` | `0.731215` | `0.704867` | `23.84%` | `25.14%` | `27.93%` | `30.05%` | Published (`35.51%` CORE, `0.65524` BPB) |
+| `mhc` (upstream) | `0.774409` | `0.760442` | `0.735880` | `0.708806` | `23.42%` | `23.72%` | `27.89%` | `29.28%` | Published (`35.33%` CORE, `0.65891` BPB) |
+| `attnres_full_canon_abcd` (upstream) | `0.772606` | `0.758901` | `0.734323` | `0.707355` | `23.19%` | `23.98%` | `27.89%` | `29.21%` | Published (`35.99%` CORE, `0.65775` BPB) |
+| `dense_full` (upstream baseline) | `0.782494` | `0.769723` | `0.744111` | `0.715891` | `21.57%` | `22.50%` | `24.01%` | `27.65%` | Published (`33.10%` CORE, `0.66446` BPB) |
 
 ## Data & Checkpoints
 
