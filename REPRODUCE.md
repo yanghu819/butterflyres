@@ -1,0 +1,133 @@
+# 100% Reproduction & Verification Guide (`butterfly_res`)
+
+This document gives every command, cryptographic fingerprint, and public download path required to independently verify or reproduce the audited **ButterflyRes** 49.152B formal run (`nextt-reference-50b-v1`, seed 42).
+
+---
+
+## 1. Software Stack & Cryptographic Fingerprints
+
+- **Framework & Hardware Software**: `PyTorch 2.9.1+cu128`, `CUDA 12.8`, `NCCL 2.27.5`, `Triton 3.5.1`, BF16, SDPA attention, `--speedups exact`.
+- **Protocol & Artifact Fingerprints**:
+
+| Field | Exact Value |
+|---|---|
+| `protocol` | `nextt-reference-50b-v1` |
+| `protocol_hash` | `f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc` |
+| `tokenizer_sha256` | `06258dc0044b6198c6fa8ba75c5b3bbaeaeab44f4804b464d9ce5f5e3797ec54` |
+| `data_manifest_sha256` | `1c4ea657b12ac04db6015e5b780768a42a0cc253d611f60058e93e44d762943a` |
+| `model_hash` | `c94adb9500722409efae3259844ab177a4ab9cc2062479969f246165fcefad21` |
+| `science_hash` | `526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff` |
+| `code_snapshot` (frozen fork commit) | `5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4` |
+| `butterfly_res/__init__.py` SHA-256 | `3d11e248625184dfb7a0b925071ffaf5464f967c192f8d85840c92653bd9059b` |
+| `butterfly_res/kernels.py` SHA-256 | `935e03d6b2500ec8500fd2904fc535270e50ffd384c6a771e89019bf465a3c0c` |
+| `butterfly_res/method.json` SHA-256 | `03e30993206979f46a6ed184cb1c73fbb4f52e6e1b92f59ef7c2c1d4b0ae8d72` |
+| `configs/residual/butterfly_res.json` SHA-256 | `6bee23415bfdb364494391974a6c546365a73226d0f347ab1e5105c3cb35368b` |
+| `checkpoint_00046875/model.pt` SHA-256 | `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` |
+
+---
+
+## 2. Public Checkpoint & Full Log Downloads (ModelScope, No Login Required)
+
+All formal checkpoints (12 full resumable snapshots at steps `8k, 10k, 13k, 16k, 20k, 24k, 27.5k, 32k, 36.5k, 40k, 43k, 46875`) and complete run metadata (`metrics.jsonl`, `provenance.json`, `run_status.json`, `bpb_final.json`, `core_final.json`, all 189 `val_*.json`, all 6 `core_*.json`, and raw `butterfly_res_formal.log`) are publicly hosted on ModelScope:
+
+- **Repository**: `https://modelscope.cn/models/torushy/butterflyres` (`Visibility: public`, commit `58ef70b756504d3e89a7d03480bb54926c5663a8`)
+- **Final checkpoint directory**: `runs/butterfly_res_49b_formal/checkpoint_00046875/` (`model.pt`, `rank_0000.pt`..`rank_0007.pt`, `complete.json`)
+- **Run logs & audit metadata**: `runs/butterfly_res_49b_formal/meta/`
+
+### Download via ModelScope CLI
+
+```bash
+pip install modelscope
+
+# Download run metadata + logs (~6 MB)
+modelscope download --model torushy/butterflyres \
+  --include "runs/butterfly_res_49b_formal/meta/*" \
+  --local_dir ./butterfly_res_artifacts
+
+# Download final checkpoint weights only (~4.1 GB) or full 8-rank resumable state (~12 GB)
+modelscope download --model torushy/butterflyres \
+  --include "runs/butterfly_res_49b_formal/checkpoint_00046875/model.pt" \
+  --include "runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json" \
+  --local_dir ./butterfly_res_artifacts
+
+# Verify SHA-256 of final weights
+sha256sum ./butterfly_res_artifacts/runs/butterfly_res_49b_formal/checkpoint_00046875/model.pt
+# Expected: e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca
+```
+
+### Direct HTTP Download Examples (No SDK Required)
+
+```bash
+BASE="https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal"
+curl -LO "$BASE/checkpoint_00046875/complete.json"
+curl -LO "$BASE/checkpoint_00046875/model.pt"
+curl -LO "$BASE/meta/run_status.json"
+curl -LO "$BASE/meta/provenance.json"
+curl -LO "$BASE/meta/metrics.jsonl"
+curl -LO "$BASE/meta/bpb_final.json"
+curl -LO "$BASE/meta/core_final.json"
+curl -LO "$BASE/meta/butterfly_res_formal.log"
+```
+
+---
+
+## 3. Independently Re-Run the Official Audit (`audit_run` & `export_run`)
+
+```bash
+git clone -b butterfly-res https://github.com/yanghu819/NextTransformer.git
+cd NextTransformer
+uv sync --frozen --extra cpu
+
+# Reconstruct the flat run directory layout expected by audit_run
+mkdir -p ./repro_run_dir/checkpoint_00046875
+cp ../butterfly_res_artifacts/runs/butterfly_res_49b_formal/meta/* ./repro_run_dir/
+cp ../butterfly_res_artifacts/runs/butterfly_res_49b_formal/checkpoint_00046875/* ./repro_run_dir/checkpoint_00046875/
+
+# Run official read-only cumulative audit (must report ok: true, problems: [])
+CUDA_VISIBLE_DEVICES="" uv run python -m nexttransformer.audit_run \
+  ./repro_run_dir --method butterfly_res --out /tmp/repro_audit.json
+
+# Verify export & generated tables
+CUDA_VISIBLE_DEVICES="" uv run python -m nexttransformer.export_run --check
+CUDA_VISIBLE_DEVICES="" uv run python docs/scripts/generate.py --check
+CUDA_VISIBLE_DEVICES="" uv run python -m nexttransformer.protocol.fingerprint
+```
+
+---
+
+## 4. Run All Unit, Causality, Cost-Ledger, and CUDA Triton Parity Tests
+
+```bash
+# Full upstream fast CPU suite (includes SO(8) orthogonality, independent scalar-loop oracle,
+# causality, optimizer routing, checkpoint roundtrip, cost-ledger coverage, public-content scan)
+CUDA_VISIBLE_DEVICES="" NANOCHAT_DTYPE=float32 TORCH_COMPILE_DISABLE=1 OMP_NUM_THREADS=1 \
+  uv run python -m pytest -q -n auto
+
+# CUDA Triton-vs-PyTorch forward & backward gradient parity (requires 1 CUDA GPU with Triton)
+uv run python -m pytest -q tests/test_butterfly_res.py tests/test_butterfly_res_cuda.py
+```
+
+---
+
+## 5. Reproduce the 49.152B `--formal` Run From Scratch
+
+1. Prepare the pinned ClimbMix dataset (`karpathy/climbmix-400b-shuffle`, revision `915333b4f8b8684f39aeaafea600fea6f43fb703`, 6,543 shards), official 32K tokenizer, and CORE-22 evaluation bundle following NextTransformer's `docs/getting-started/data/`.
+2. Launch on 1 node × 8 GPUs (registered layout: `world=8, micro=8, accumulation=8` → `1,048,576` tokens/update):
+
+```bash
+torchrun --standalone --nnodes 1 --nproc-per-node 8 \
+  -m nexttransformer.train \
+  --config configs/residual/butterfly_res.json \
+  --site-config site.local.json \
+  --output /path/to/output/butterfly_res_formal \
+  --micro-batch 8 \
+  --eval-batch 8 \
+  --speedups exact \
+  --formal \
+  --resume auto \
+  --rolling-every 500 \
+  --rolling-keep 2 \
+  --log-every 10
+```
+
+Expected steady-state throughput on 8× 141 GB Hopper GPUs: `~3.68 s/step` (`~285k tok/s`, peak `~73.4 GB` VRAM, ~51.5 h training + ~3.5 h evaluations).

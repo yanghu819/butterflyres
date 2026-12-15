@@ -1,50 +1,106 @@
-# ButterflyRes (`yanghu819/butterflyres`)
+# ButterflyRes
 
-Reproducible research repository and single source of truth for **ButterflyRes** (`butterfly_res`) and follow-up residual working-memory architectures on **NextTransformer** (`Interactive-Active-AI/NextTransformer`).
+**Orthogonal Multi-Stream Residual Working Memory via Hypercube Butterfly-Givens $\mathrm{SO}(8)$ Rotations**
 
-> **Audited 49.152B Formal Result (2026-12-15):** `butterfly_res` has **completed** the official `nextt-reference-50b-v1` `--formal` benchmark (46,875 updates, 49.152B tokens, seed 42, single uninterrupted segment, 189 validations, 6 full-prompt CORE-22 evaluations, independent final BPB) and passed `nexttransformer.audit_run` (`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`). It sets a **new #1 overall Val BPB** (`0.655432` periodic / `0.652595` independent final), **#1 overall 6-checkpoint mean CORE** (`30.45%`), and **#1 Residual-family / #2 overall Final CORE-22** (`36.76%`, behind only Arena auto-research compound model `hydra` `37.04%`). Archived prior notes in `overleaf/` remain separated as non-formal references.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![NextTransformer Protocol](https://img.shields.io/badge/NextTransformer-nextt--reference--50b--v1-2ea44f)](https://github.com/Interactive-Active-AI/NextTransformer)
+[![Audit](https://img.shields.io/badge/audit__run-ok%3A%20true%20%7C%20matched-brightgreen)](results/butterfly_res_49b_formal/audit_butterfly_res.json)
+[![Checkpoints: ModelScope](https://img.shields.io/badge/Checkpoints%20%26%20Logs-ModelScope-624aff)](https://modelscope.cn/models/torushy/butterflyres/files)
 
-## Links
+---
 
-- **NextTransformer PR branches (fork)**:
-  - Pure residual (`butterfly_res`, **audited formal result ready for PR**): [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration `5dcdbe9`; merged with latest upstream `main` & full audited formal result at `c4ac31a`)
-  - Next-gen (`butterfly_hydra`, 26L SO(8) + subspace N-gram + fused Triton Canon A–D): [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra) (frozen commit `6a0daee`, `+0.420%` FLOPs, currently running 49.152B `--formal`)
-- **Checkpoints & verified resources (ModelScope)**: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres) (final `checkpoint_00046875` archived at commit `58ef70b7…`, `model.pt` SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca`)
-- **Audited run record & audit JSON**: [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/)
-- **Upstream proposal draft**: [PROPOSAL_ISSUE_DRAFT.md](PROPOSAL_ISSUE_DRAFT.md)
-- **Live experiment log**: [EXPERIMENTS.md](EXPERIMENTS.md)
+## The Essence
 
-## Repository Layout
+A standard Transformer compresses every token's entire depth computation through a single additive residual vector $x \leftarrow x + y$. **ButterflyRes** (`butterfly_res`) replaces that single stream with **8 strictly token-wise parallel streams** partitioned into $G = 24$ channel groups of width $D_h = 64$ ($X \in \mathbb{R}^{B \times T \times G \times 8 \times D_h}$) and rotates them through an **exact 3-stage, 12-angle hypercube Butterfly-Givens $\mathrm{SO}(8)$ transformation** at every sublayer:
 
-- `calibration/` — Official `nexttransformer.protocol.calibrate` outputs under audited `PyTorch 2.9.1+cu128` (`reference-aten-math-v2`) for `butterfly_res` (`+0.877%` FLOPs), `v56_sqrtnorm_so8` (`+0.900%` FLOPs), and `butterfly_hydra` (`+0.420%` FLOPs)
-- `experiments/butterfly_canon/` — Completed 2.88B architecture iteration (`ButterflyRes` SO(8) + Walsh-8 write init + Canon A–D 4-tap causal depthwise convolutions, `+0.027%` FLOPs)
-- `experiments/butterfly_v2/` — Next-gen pure-residual Temporal ButterflyRes (`26L / FFN 4736`, `+0.038%` FLOPs, zero N-gram tables, fused Triton `SiLU+RMSNorm` + `triton_canon4`, CPU-verified, pending GPU parity & scaling)
-- `overleaf/` — Archived prior technical note & reference code backup (`2026-12-12`; prior internal results are **not** claimed as official audited NextTransformer results and are being independently reproduced under `--formal`)
-- `EXPERIMENTS.md` — Verified gate results, 2.88B ablation results, and live 49.152B `--formal` progress
+1. **Dynamic role-specific read (`ReadRouter`)**: From stream RMS geometry $e_x$ and learned slot-key alignment $s_r = \langle \hat{X}, K \rangle$, an uncaged adaLN-Zero bottleneck (`rank = 56`, zero-initialized output projection) produces 3 distinct stream mixes for Attention $(Q, K, V)$ and 1 mix for the MLP.
+2. **Exact $\mathrm{SO}(8)$ orthogonal carry + match-routed write (`WriteRouter`)**: After the standard pre-norm sublayer returns $y$, stream-to-output alignment $m = \langle \hat{X}, \hat{y} \rangle$ and key match $s_y$ predict 12 Givens rotation angles $\theta$, write deltas $\delta w$, and per-stream gates $g$ (zero-initialized for exact Step-0 identity):
+   $$X \leftarrow (1 + g) \odot \mathrm{ButterflySO8}(X, \theta) + (W_c + \delta w) \odot y$$
+   Even and odd sublayers alternate hypercube stride orders $(1, 2, 4)$ and $(4, 2, 1)$ so any two streams interact within 3 sparse stages ($\det = +1$, exact norm preservation, zero Sinkhorn iterations).
+3. **Pure residual discipline**: Zero temporal convolutions, zero n-gram lookup tables, zero edits to Attention, MLP, or shared core code — plus fused single-warp Triton kernels with an exact pure-PyTorch fallback.
 
-## Verified Checklist (NextTransformer Compliance)
+```
+Token Embedding x₀ ──► Broadcast to 8 streams X ∈ [B, T, G=24, S=8, Dh=64]
+                             │
+          ┌──────────────────▼──────────────────┐
+          │  ReadRouter (uncaged adaLN-Zero)    │  ──► Attention: 3 reads (u_Q, u_K, u_V)
+          │  e_x (group-RMS) + s_r (slot key K) │  ──► MLP:       1 read  (u_M)
+          └──────────────────┬──────────────────┘
+                             ▼
+               Standard Pre-Norm Sublayer  ──► y
+                             │
+          ┌──────────────────▼──────────────────┐
+          │  WriteRouter (match-routed)         │
+          │  m = <X̂, ŷ>, s_y, e_x, δr̄          │  ──► (θ ∈ ℝ¹², δw ∈ ℝ⁸, g ∈ ℝ⁸)
+          └──────────────────┬──────────────────┘
+                             ▼
+     X ← (1 + g) ⊙ ButterflySO8(X, θ) + (W_c + δw) ⊙ y    (strides (1,2,4) ↔ (4,2,1))
+                             │
+                             ▼ (× 46 sublayers)
+                   Static 8-Stream Readout ──► LM Head
+```
 
-- **Zero edits to shared core files**: pure plugin under `nexttransformer/methods/butterfly_res/`.
-- **Cost proof (`PyTorch 2.9.1+cu128`, `reference-aten-math-v2`)**: `23L / D=1536 / FFN=6016`, `1,354,727,688` params, `4.7134 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.6724 GFLOPs/token`, `unknown = {}`).
-- **Causality & optimizer routing**: `smoke` & `target` `causal_max_abs = 0.0`; all `residual_maps.*` parameters routed to `adamw` (`weight_decay = 0.0`) via upstream `optimizer.py`; `save -> reload -> eval` parity `0.0`.
-- **Upstream CI (CPU + H200 CUDA verified)**: `tests/test_butterfly_res.py` 10/10 passed on CPU-only & H200; `tests/test_butterfly_res_cuda.py` 3/3 passed on H200 (Triton vs pure-PyTorch forward & backward parity); full upstream fast CPU suite `1,066 passed, 0 failed`; `protocol.fingerprint`, `checks.changes`, `arena --scope`, and `docs/scripts/generate.py --check` all green.
+---
 
-## Official 49.152B `--formal` Results (`nextt-reference-50b-v1`, Seed 42)
+## Audited NextTransformer 49.152B Formal Result
 
-Audited final results (`butterfly_res`, `ok: true`, `final_status: "matched"`) and in-progress prefix (`butterfly_hydra`) compared against published upstream NextTransformer leaders:
+Evaluated under the frozen NextTransformer Dense protocol (`nextt-reference-50b-v1`, 46,875 updates, 49.152B input tokens, seed 42, pinned ClimbMix revision `915333b4…`, official 32K tokenizer `06258dc0…`, single uninterrupted segment, 189 validations, 6 full-prompt CORE-22 evaluations with `truncation: "none"`, independent final BPB). Cumulative read-only audit: **`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`** (`4.713380 GFLOPs/token`, `+0.877%` vs SSSL compute anchor).
 
-| Method | Family | Periodic `val@46,875` (↓) | Final `val BPB` (↓) | Final `CORE-22` (↑) | 6-Ckpt Mean CORE (↑) | `CORE@16k` (↑) | Status |
-|---|---|---:|---:|---:|---:|---:|---|
-| **`butterfly_res` (OURS, audited)** | **Residual** | **`0.655432`** (#1) | **`0.652595`** (#1) | **`36.76%`** (#1 Residual / #2 overall) | **`30.45%`** (#1) | `25.76%` | **Completed & Audited** (`ok: true`, `e7f25924…`) |
-| **`butterfly_hydra` (OURS, `--formal`)** | Others | *running* | *running* | *running* | *running* | **`26.60%`** (#1) | Running (`step 19,150 / 46,875`, `v18750=0.734401`, `-0.01300` vs `hydra`) |
-| `hydra` (upstream Arena #1) | Others | `0.657746` | `0.654993` | **`37.04%`** | `30.10%` | `24.57%` | Published (`1.78B` params incl. 335.5M n-gram + 162 Canon) |
-| `msar` (upstream #2) | Residual | `0.661044` | `0.658278` | `36.75%` | `28.90%` | `23.65%` | Published |
-| `attnres_full_canon_abcd` (upstream) | Residual | `0.660520` | `0.657754` | `35.99%` | `28.78%` | `23.98%` | Published |
-| `canon_depth_lab` (upstream) | Others | `0.660721` | `0.657993` | `35.92%` | `29.34%` | `24.28%` | Published |
-| `ngram_canon_attnres` (upstream) | Residual | `0.658060` | `0.655244` | `35.51%` | `29.29%` | `25.14%` | Published |
-| `mhc` (upstream) | Residual | `0.661665` | `0.658908` | `35.33%` | `28.82%` | `23.72%` | Published |
-| `dense_full` (upstream baseline) | Baseline | `0.667172` | `0.664460` | `33.10%` | `26.57%` | `22.50%` | Published |
+| Method | Family | Params | Periodic `val@46,875` ↓ | Independent Final BPB ↓ | Final CORE-22 ↑ | 6-Ckpt Mean CORE ↑ | Δ vs Dense (CORE / BPB) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Dense Baseline (`dense_full`) | Baseline | 1.356B | `0.667172` | `0.664460` | `33.10` | `26.57` | — |
+| Block AttnRes (`attnres`) | Residual | 1.356B | `0.662963` | `0.660217` | `34.00` | `27.80` | `+0.90 / −0.00421` |
+| mHC (`mhc`) | Residual | 1.354B | `0.661665` | `0.658908` | `35.33` | `28.82` | `+2.23 / −0.00551` |
+| AttnRes-Canon (`attnres_full_canon_abcd`) | Residual | 1.357B | `0.660520` | `0.657754` | `35.99` | `28.78` | `+2.90 / −0.00665` |
+| MSAR (`msar`) | Residual | 1.359B | `0.661044` | `0.658278` | `36.75` | `28.90` | `+3.65 / −0.00613` |
+| **ButterflyRes (`butterfly_res`, ours)** | **Residual** | **1.355B** | **`0.655432`** | **`0.652595`** | **`36.76`** | **`30.45`** | **`+3.66 / −0.01174`** |
+| Hydra (`hydra`, Arena v2) | Others | 1.781B | `0.657746` | `0.654993` | **`37.04`** | `30.10` | `+3.94 / −0.00943` |
 
-## Data & Checkpoints
+> **Scope & limitations:** All comparisons above are single-seed (seed 42) and are not a statistical significance ranking. `butterfly_res` was evaluated with the current trainer default of uncropped CORE-22 prompts (`truncation: "none"`, `maxEvaluatedTokens: 5835`), whereas earlier historical records used a 2,048-token left crop (affecting only tasks whose prompts exceed 2,048 tokens). Compared against `hydra` (which adds 335.5M hashed n-gram parameters and 162 Canon convolutions), strictly token-wise `butterfly_res` achieves lower validation BPB (`−0.00240` final) and higher 6-checkpoint mean CORE (`30.45` vs `30.10`), while trailing overall final CORE by `0.28` points—concentrated on local syntax/span tasks (`bigbench_dyck_languages −8.20`, `squad −3.84`) and `boolq (−7.97)`.
 
-Large datasets and training checkpoints are stored outside git on ModelScope: [`https://modelscope.cn/models/torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres).
+---
+
+## 100% Reproducibility & Public Artifacts
+
+Every file needed to verify the audit, inspect raw logs, reload the final checkpoint, or reproduce the run from scratch is publicly hosted without authentication:
+
+| Artifact | Public Location | Verification / Hash |
+|---|---|---|
+| **NextTransformer PR Branch** | [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) | Frozen training code `5dcdbe9` · PR tip `c4ac31a` |
+| **Final Checkpoint (`step 46,875`)** | [ModelScope `checkpoint_00046875/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/checkpoint_00046875/`) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · Commit `58ef70b7…` |
+| **Full Logs, 189 Vals & 6 COREs** | [ModelScope `meta/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/meta/`) | Direct [`run_status.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/meta/run_status.json) · [`complete.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json) |
+| **Cumulative Audit & Run Record** | [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `audit_butterfly_res.json` (`ok: true`) · `butterfly_res.json` |
+| **Step-by-Step Repro Guide** | [`REPRODUCE.md`](REPRODUCE.md) | Download, SHA-256 check, `audit_run`, CPU+CUDA tests & `--formal` launch |
+
+---
+
+## Repository Structure
+
+```text
+butterflyres/
+├── butterfly_res/                    # Audited production NextTransformer plugin (bit-for-bit frozen)
+│   ├── __init__.py                   # ButterflySublayer, ButterflyReadout, ButterflyResModel (232 lines)
+│   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
+│   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank=56, 23L / FFN 6016)
+│   └── config.json                   # Calibrated formal configuration (+0.877% FLOPs)
+├── tests/                            # CPU unit/oracle/causality/ledger tests & CUDA Triton parity tests
+├── calibration/                      # Official reference-aten-math-v2 cost proofs (PyTorch 2.9.1+cu128)
+├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
+├── REPRODUCE.md                      # End-to-end reproduction & checkpoint verification guide
+├── EXPERIMENTS.md                    # Complete chronological experiment & ablation log
+├── experiments/                      # Ongoing next-generation research (butterfly_hydra, butterfly_v2, butterfly_canon)
+└── overleaf/                         # Archived prior notes (non-formal, kept strictly separate)
+```
+
+---
+
+## Ongoing Follow-Up Research *(In-Progress, Non-Final)*
+
+- **`butterfly_hydra`** ([`experiments/butterfly_hydra/`](experiments/butterfly_hydra/), [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra)): Combines `ButterflyRes` $\mathrm{SO}(8)$ working memory with subspace n-gram memory and fused Triton Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — currently running 49.152B `--formal`.
+- **`butterfly_v2`** ([`experiments/butterfly_v2/`](experiments/butterfly_v2/)): Pure-residual "Temporal ButterflyRes" (`26L / FFN 4736`, `+0.038%` FLOPs, zero n-gram tables, fused Triton `SiLU+RMSNorm` router) — CPU-verified, pending GPU parity & scaling.
+
+---
+
+## Acknowledgments
+
+We warmly thank the [NextTransformer](https://github.com/Interactive-Active-AI/NextTransformer) authors and contributors for building an open, compute-matched, cryptographically auditable benchmark, as well as the authors of Hyper-Connections, mHC, Attention Residuals, SimpleHC, MSAR, Canon layers, and Hydra whose work inspired and contextualized this study.

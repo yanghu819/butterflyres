@@ -1,0 +1,21 @@
+{
+  "name": "butterfly_res",
+  "family": "residual",
+  "title": "ButterflyRes (HyperCube 3-Stage SO(8) Residual Working Memory)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "rank": 56
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 4,
+    "rank": 8
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 6016,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
