@@ -66,7 +66,7 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 
 | Artifact | Public Location | Verification / Hash |
 |---|---|---|
-| **NextTransformer PR Branch** | [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) | Frozen training code `5dcdbe9` · PR tip `c4ac31a` |
+| **Upstream NextTransformer Proposal & PR** | [Issue #127](https://github.com/Interactive-Active-AI/NextTransformer/issues/127) · [**PR #128**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) | `yanghu819/NextTransformer@butterfly-res` (frozen `5dcdbe9` · PR tip `9ed677b`) |
 | **Final Checkpoint (`step 46,875`)** | [ModelScope `checkpoint_00046875/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/checkpoint_00046875/`) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · Commit `58ef70b7…` |
 | **Full Logs, 189 Vals & 6 COREs** | [ModelScope `meta/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/meta/`) | Direct [`run_status.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/meta/run_status.json) · [`complete.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json) |
 | **Cumulative Audit & Run Record** | [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `audit_butterfly_res.json` (`ok: true`) · `butterfly_res.json` |
