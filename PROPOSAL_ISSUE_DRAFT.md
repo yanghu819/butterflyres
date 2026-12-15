@@ -14,19 +14,21 @@ We propose adding **ButterflyRes** (`butterfly_res`, display family `residual`),
 - **Fused Triton kernels + pure-PyTorch fallback**: Single-warp Triton kernels fuse read stats, read reduction, write stats, and `ButterflySO8` + write + next-sublayer read stats; a pure-PyTorch path runs on CPU / FakeTensor audits and is parity-tested against Triton.
 - **Optimizer ownership**: All `residual_maps.*` parameters are automatically routed to AdamW with `weight_decay=0.0` via upstream `nexttransformer/training/optimizer.py` (zero edits to shared files); unused shell scalars (`resid_lambdas`, `x0_lambdas`, `backout_lambda`) are declared in `frozen`.
 
-## Calibration & Frozen Fork Commit
+## Calibration & Completed Formal Result (`nextt-reference-50b-v1`, Seed 42)
 
-- **Project repository & artifacts**: [`yanghu819/butterflyres`](https://github.com/yanghu819/butterflyres) · Checkpoints & verified resources on ModelScope: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres)
-- **Fork branch & commits**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration commit `5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; tests, model card, source notes & generated tables at `dc32410`)
+- **Project repository & artifacts**: [`yanghu819/butterflyres`](https://github.com/yanghu819/butterflyres) · Final checkpoint & training logs on ModelScope: [`torushy/butterflyres`](https://modelscope.cn/models/torushy/butterflyres) (`checkpoint_00046875/model.pt`, SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca`)
+- **Fork branch & commits**: [`yanghu819/NextTransformer@butterfly-res`](https://github.com/yanghu819/NextTransformer/tree/butterfly-res) (frozen plugin & calibration `5dcdbe9823cb50d06324a9fcb923aa2f7686f1d4`; merged with upstream `main` and full audited formal result at `c4ac31a`)
 - **Calibrated geometry** (`PyTorch 2.9.1+cu128`, `reference-aten-math-v2`):
-  - `layers = 23`, `width = 1536`, `heads = 12`, `mlp_width = 6016`, `window_pattern = "L"`
-  - `options = {"streams": 8, "groups": 24, "rank": 56}`
-  - Parameters: `1,354,727,688`
-  - Training FLOPs/token: `4.713380 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.672398 GFLOPs/token`, `unknown = {}`)
-- **Verification**: Passed `nexttransformer.checks.validate` (`smoke` & `target`, `causal_max_abs = 0.0`), `nexttransformer.protocol.fingerprint`, `nexttransformer.protocol.admission.admit_config`, `docs/scripts/generate.py --check`, `tests/test_butterfly_res.py` (10/10 on CPU-only & H200), `tests/test_butterfly_res_cuda.py` (3/3 on H200, Triton-vs-PyTorch forward & backward gradient parity), and full upstream fast CPU CI (`1,066 passed, 0 failed`).
+  - `layers = 23`, `width = 1536`, `heads = 12`, `mlp_width = 6016`, `window_pattern = "L"`, `options = {"streams": 8, "groups": 24, "rank": 56}`
+  - Parameters: `1,354,727,688` · Training FLOPs/token: `4.713380 GFLOPs/token` (**`+0.877%`** vs SSSL anchor `4.672398 GFLOPs/token`, `unknown = {}`)
+- **Audited 49.152B Formal Result** (single uninterrupted segment, 8× H200, micro-batch 8 × accum 8, BF16, SDPA, `--speedups exact`, `coreContext: truncation="none"`):
+  - **Audit**: `nexttransformer.audit_run` passes (`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`, 189 validations, 6 full CORE-22 evaluations, independent final BPB).
+  - **Periodic Val BPB (`step 46,875`)**: **`0.655432`** (`-0.01174` vs Dense Baseline `0.667172`, `-0.00231` vs Hydra `0.657746`, `-0.00561` vs MSAR `0.661044`) — lowest of all published runs.
+  - **Independent Final Val BPB**: **`0.652595`** (`-0.01187` vs Dense Baseline `0.664460`, `-0.00240` vs Hydra `0.654993`, `-0.00568` vs MSAR `0.658278`) — lowest of all published runs.
+  - **Final CORE-22 (`step 46,875`)**: **`36.7570`** (`+3.66` vs Dense Baseline `33.0952`, `+1.43` vs mHC `35.3278`, `+0.76` vs AttnRes-Canon `35.9921`, `+0.01` vs MSAR `36.7452`, `-0.28` vs Hydra `37.0390`) — highest in the Residual family and #2 overall.
+  - **6-Checkpoint Mean CORE (`8k..46,875`)**: **`30.45`** (`24.52 → 25.76 → 28.34 → 32.26 → 35.06 → 36.76`), highest of all published runs (`Hydra 30.10`, `MSAR 28.90`, `mHC 28.82`).
+- **Verification**: Passed `nexttransformer.checks.validate` (`causal_max_abs = 0.0`), `nexttransformer.protocol.fingerprint`, `nexttransformer.protocol.admission.admit_config`, `nexttransformer.export_run --check`, `docs/scripts/generate.py --check`, `tests/test_butterfly_res.py` (CPU & H200), `tests/test_butterfly_res_cuda.py` (3/3 on H200), and full upstream fast CPU CI.
 
-## Formal Run Plan
+## Deliverables
 
-- **Track**: Dense 49.152B (`nextt-reference-50b-v1`, 46,875 updates × 1,048,576 tokens, seed 42, pinned ClimbMix revision `915333b4…`, official 32K tokenizer `06258dc0…`, 189 validations, 6 full-prompt CORE-22 evaluations with `truncation: none`, independent final BPB).
-- **Hardware & Execution**: 1 node × 8 NVIDIA H200 (141 GB), `PyTorch 2.9.1+cu128`, BF16, SDPA, `--speedups exact`, `--micro-batch 8 --eval-batch 8 --formal --resume auto` (~52 hours).
-- **Deliverables**: Single PR adding plugin, calibrated config, cost proof, unit/CUDA tests, model card, source notes, cumulative audit (`evidence/audits/butterfly_res.json`), exported run record (`results/runs/butterfly_res.json`), run notes, and checkpoint link on completion.
+One single pull request (`Closes #N`) adding the plugin, calibrated configuration, cost proof, unit/CUDA tests, model card, source notes, cumulative audit (`evidence/audits/butterfly_res.json`), exported run record (`results/runs/butterfly_res.json`), EN/ZH run notes, and regenerated leaderboard/zoo tables.
