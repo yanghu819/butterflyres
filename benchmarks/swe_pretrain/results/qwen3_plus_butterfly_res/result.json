@@ -1,0 +1,38 @@
+{
+ "mode": "train",
+ "submission": "./baselines/arch/qwen3_plus_butterfly_res",
+ "seeds": {
+  "0": {
+   "seed": 0,
+   "train_seconds": 1371.374124,
+   "wall_seconds": 1418.0817885398865,
+   "steps": 4959,
+   "loop_span": 1372.8893699999999,
+   "clock_ended": false,
+   "last_step_seconds": 0.274581,
+   "dev_bpb": 0.18046556489978813,
+   "dev_bpb_reply": 0.30687503524779447,
+   "dev_bpb_tool_call": 0.1631024314504219,
+   "dev_bpb_tool_args": 0.18561963076978644,
+   "dev_bpb_all": 0.32107572717837596,
+   "roundtrip_check": true,
+   "offsets_check": true,
+   "causal_check": true,
+   "causal_max_diff": 0.0
+  }
+ },
+ "budget": 36000.0,
+ "wall_cap": 38000.0,
+ "ok": true,
+ "error": null,
+ "train_seconds": 1371.374124,
+ "roundtrip_check": true,
+ "causal_check": true,
+ "offsets_check": true,
+ "dev_bpb": 0.18046556489978813,
+ "dev_bpb_reply": 0.30687503524779447,
+ "dev_bpb_tool_call": 0.1631024314504219,
+ "dev_bpb_tool_args": 0.18561963076978644,
+ "dev_bpb_all": 0.32107572717837596,
+ "wall_seconds": 1445.5458250045776
+}

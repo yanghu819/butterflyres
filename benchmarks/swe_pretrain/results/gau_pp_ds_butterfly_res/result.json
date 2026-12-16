@@ -1,0 +1,38 @@
+{
+ "mode": "train",
+ "submission": "./baselines/arch/gau_pp_ds_butterfly_res",
+ "seeds": {
+  "0": {
+   "seed": 0,
+   "train_seconds": 1293.190853,
+   "wall_seconds": 1409.4737939834595,
+   "steps": 4959,
+   "loop_span": 1297.6402859999998,
+   "clock_ended": false,
+   "last_step_seconds": 0.259175,
+   "dev_bpb": 0.178144973050569,
+   "dev_bpb_reply": 0.30908612066685026,
+   "dev_bpb_tool_call": 0.1601593853108565,
+   "dev_bpb_tool_args": 0.18220140453805675,
+   "dev_bpb_all": 0.31809798672182105,
+   "roundtrip_check": true,
+   "offsets_check": true,
+   "causal_check": true,
+   "causal_max_diff": 0.0
+  }
+ },
+ "budget": 36000.0,
+ "wall_cap": 38000.0,
+ "ok": true,
+ "error": null,
+ "train_seconds": 1293.190853,
+ "roundtrip_check": true,
+ "causal_check": true,
+ "offsets_check": true,
+ "dev_bpb": 0.178144973050569,
+ "dev_bpb_reply": 0.30908612066685026,
+ "dev_bpb_tool_call": 0.1601593853108565,
+ "dev_bpb_tool_args": 0.18220140453805675,
+ "dev_bpb_all": 0.31809798672182105,
+ "wall_seconds": 1437.7517726421356
+}

@@ -1,0 +1,38 @@
+{
+ "mode": "train",
+ "submission": "./baselines/arch/qwen3_plus_unet_skips",
+ "seeds": {
+  "0": {
+   "seed": 0,
+   "train_seconds": 914.777333,
+   "wall_seconds": 946.0129096508026,
+   "steps": 4959,
+   "loop_span": 916.199322,
+   "clock_ended": false,
+   "last_step_seconds": 0.186505,
+   "dev_bpb": 0.19594148810577336,
+   "dev_bpb_reply": 0.3280074955910301,
+   "dev_bpb_tool_call": 0.17780139380920962,
+   "dev_bpb_tool_args": 0.20241148820193433,
+   "dev_bpb_all": 0.3377298933066675,
+   "roundtrip_check": true,
+   "offsets_check": true,
+   "causal_check": true,
+   "causal_max_diff": 0.0
+  }
+ },
+ "budget": 36000.0,
+ "wall_cap": 38000.0,
+ "ok": true,
+ "error": null,
+ "train_seconds": 914.777333,
+ "roundtrip_check": true,
+ "causal_check": true,
+ "offsets_check": true,
+ "dev_bpb": 0.19594148810577336,
+ "dev_bpb_reply": 0.3280074955910301,
+ "dev_bpb_tool_call": 0.17780139380920962,
+ "dev_bpb_tool_args": 0.20241148820193433,
+ "dev_bpb_all": 0.3377298933066675,
+ "wall_seconds": 971.1828939914703
+}

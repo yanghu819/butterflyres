@@ -1,0 +1,38 @@
+{
+ "mode": "train",
+ "submission": "./baselines/arch/gau_pp_ds",
+ "seeds": {
+  "0": {
+   "seed": 0,
+   "train_seconds": 785.292769,
+   "wall_seconds": 881.3095321655273,
+   "steps": 4959,
+   "loop_span": 787.39966,
+   "clock_ended": false,
+   "last_step_seconds": 0.159422,
+   "dev_bpb": 0.17828009361767067,
+   "dev_bpb_reply": 0.30901565215614923,
+   "dev_bpb_tool_call": 0.16032274482701628,
+   "dev_bpb_tool_args": 0.18234848407071405,
+   "dev_bpb_all": 0.3179934386390409,
+   "roundtrip_check": true,
+   "offsets_check": true,
+   "causal_check": true,
+   "causal_max_diff": 0.0
+  }
+ },
+ "budget": 36000.0,
+ "wall_cap": 38000.0,
+ "ok": true,
+ "error": null,
+ "train_seconds": 785.292769,
+ "roundtrip_check": true,
+ "causal_check": true,
+ "offsets_check": true,
+ "dev_bpb": 0.17828009361767067,
+ "dev_bpb_reply": 0.30901565215614923,
+ "dev_bpb_tool_call": 0.16032274482701628,
+ "dev_bpb_tool_args": 0.18234848407071405,
+ "dev_bpb_all": 0.3179934386390409,
+ "wall_seconds": 908.181510925293
+}

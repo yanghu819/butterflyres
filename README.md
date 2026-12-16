@@ -74,6 +74,18 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 
 ---
 
+## External Benchmarks *(Audited Reproducible Results)*
+
+Beyond NextTransformer 49B, we evaluated **ButterflyRes** across three independent public LLM pretraining benchmarks (full code, kernels, and audited logs in [`benchmarks/`](benchmarks/README.md)):
+
+| Benchmark | Regime | Baseline | **ButterflyRes** | Result |
+|---|---|---|---|---|
+| **[SWE-PreTrain](https://github.com/wenhaochai/swe-pretrain)** ([PR #1](https://github.com/wenhaochai/swe-pretrain/pull/1)) | 32K context, 2.60B tokens, iso-param (`swe_pretrain.judge`) | `inkling_2_mini_p1` (`#1` of 142): `0.175911` (`22.77M` non-emb)<br>`qwen3_plus_unet_skips`: `0.202411` (`22.82M`) | **`0.174682`** (`22.69M` non-emb, `ok=true, causal=0.0`)<br>**`0.185620`** (`22.78M` non-emb) | **New `#1` overall** (`-0.001229` BPB)<br>**`-8.30%`** on Qwen3 |
+| **[NanoGPT Slowrun](https://github.com/qlabs-eng/slowrun)** (Tiny Track) | Fixed 100M FineWeb tokens, 15 epochs, `seed=0` | WR #15 (`tiny/train.py`, same-HW): `3.298776` (`EMA 3.3177`) | **`3.293660`** (Full `SO(4)`, `+0.39%` params, `23.3m`)<br>`EMA 3.3143` (12-ep block `SO(4)`, `14.3m`) | **Beats WR #15 by `-0.0051` nats** at equal epochs (`-0.044` to `-0.075` Ep 1–10) |
+| **[Modded-NanoGPT](https://github.com/KellerJordan/modded-nanogpt)** (Track 2) | Infinite FineWeb 10B, wall-clock to `<= 2.92`, `seed=0` | WR #18 (`4,740` steps): `2.9160` in `1,002.7 s` | Full `SO(4)`: `~-10.8%` tokens (`+45%` dt)<br>`FastSO2Butterfly`: `~-5.1%` tokens (`+10.4%` dt) | Honest roofline audit: strong token savings vs HBM overhead; zero-expansion `PrefixButterflySO2` (`+4.1%` dt) in progress |
+
+---
+
 ## Repository Structure
 
 ```text
@@ -83,6 +95,7 @@ butterflyres/
 │   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank=56, 23L / FFN 6016)
 │   └── config.json                   # Calibrated formal configuration (+0.877% FLOPs)
+├── benchmarks/                       # External benchmarks: SWE-PreTrain (PR #1), Slowrun, Modded-NanoGPT
 ├── tests/                            # CPU unit/oracle/causality/ledger tests & CUDA Triton parity tests
 ├── calibration/                      # Official reference-aten-math-v2 cost proofs (PyTorch 2.9.1+cu128)
 ├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
@@ -96,7 +109,7 @@ butterflyres/
 
 ## Ongoing Follow-Up Research *(In-Progress, Non-Final)*
 
-- **`butterfly_hydra`** ([`experiments/butterfly_hydra/`](experiments/butterfly_hydra/), [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra)): Combines `ButterflyRes` $\mathrm{SO}(8)$ working memory with subspace n-gram memory and fused Triton Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — currently running 49.152B `--formal`.
+- **`butterfly_hydra`** ([`experiments/butterfly_hydra/`](experiments/butterfly_hydra/), [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra)): Combines `ButterflyRes` $\mathrm{SO}(8)$ working memory with subspace n-gram memory and fused Triton Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at **CORE #4 (`step 32,000 / 46,875`)**: **`val_bpb = 0.694499`** (`-0.00486` vs `#1` `butterfly_res`), **`CORE-22 = 33.10%`** (`+0.84 pp` vs `#1` `butterfly_res`), `checkpoint_00032000` backed up on ModelScope (`b026b74c`).
 - **`butterfly_v2`** ([`experiments/butterfly_v2/`](experiments/butterfly_v2/)): Pure-residual "Temporal ButterflyRes" (`26L / FFN 4736`, `+0.038%` FLOPs, zero n-gram tables, fused Triton `SiLU+RMSNorm` router) — CPU-verified, pending GPU parity & scaling.
 
 ---

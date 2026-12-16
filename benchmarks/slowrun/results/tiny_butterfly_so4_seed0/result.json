@@ -1,0 +1,22 @@
+{
+  "matrix_lr": 0.04,
+  "weight_decay": 0.8,
+  "wd_mid": 0.1,
+  "wd_end": 0.93,
+  "dropout": 0.1,
+  "num_epochs": 15,
+  "max_train_steps": 3040,
+  "xsa_mode": "all",
+  "mtp_predict": 3,
+  "mtp_anneal_frac": 0.66,
+  "effective_train_tokens": 1494220800,
+  "steps": 2850,
+  "max_num_iterations": 2,
+  "train_backprop_iterations": 1,
+  "iteration_schedule": "late-transition",
+  "iteration_transition_ratio": 0.3,
+  "avg_effective_layers": 20.8,
+  "val_loss": 3.316885094893606,
+  "best_val_loss": 3.29366041484632,
+  "wandb_url": null
+}

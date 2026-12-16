@@ -1,0 +1,38 @@
+{
+ "mode": "train",
+ "submission": "./baselines/arch/inkling_2_mini_p1_butterfly_res",
+ "seeds": {
+  "0": {
+   "seed": 0,
+   "train_seconds": 3881.638219,
+   "wall_seconds": 3955.0464770793915,
+   "steps": 4959,
+   "loop_span": 3894.631784,
+   "clock_ended": false,
+   "last_step_seconds": 0.779777,
+   "dev_bpb": 0.1704418580937665,
+   "dev_bpb_reply": 0.29327858455600325,
+   "dev_bpb_tool_call": 0.15356946342131506,
+   "dev_bpb_tool_args": 0.17468228233871472,
+   "dev_bpb_all": 0.30947518907185884,
+   "roundtrip_check": true,
+   "offsets_check": true,
+   "causal_check": true,
+   "causal_max_diff": 0.0
+  }
+ },
+ "budget": 36000.0,
+ "wall_cap": 38000.0,
+ "ok": true,
+ "error": null,
+ "train_seconds": 3881.638219,
+ "roundtrip_check": true,
+ "causal_check": true,
+ "offsets_check": true,
+ "dev_bpb": 0.1704418580937665,
+ "dev_bpb_reply": 0.29327858455600325,
+ "dev_bpb_tool_call": 0.15356946342131506,
+ "dev_bpb_tool_args": 0.17468228233871472,
+ "dev_bpb_all": 0.30947518907185884,
+ "wall_seconds": 3989.122797727585
+}
