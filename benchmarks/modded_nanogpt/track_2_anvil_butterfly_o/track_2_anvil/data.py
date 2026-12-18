@@ -71,7 +71,7 @@ class Batch(NamedTuple):
     inputs_cpu: np.ndarray  # host copy: the value_embeds row-pull want lists are built from it
 
 # Rows of the packed cu_seqlens table per local batch size (tokens per rank); 40960 is the batch-20 taper.
-TRAIN_MAX_NUM_DOCS = {16384: 64, 32768: 96, 40960: 128, 49152: 128}
+TRAIN_MAX_NUM_DOCS = {16384: 128, 32768: 160, 40960: 192, 49152: 256}
 
 
 def cu_seqlens_rows(tokens_per_rank: int) -> int:
