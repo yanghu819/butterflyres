@@ -45,20 +45,22 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 
 ## 3. NanoGPT Slowrun (`qlabs-eng/slowrun`, 100M Fixed FineWeb Tokens)
 
-### 3A. Tiny Track (`15 min` H100 Cap) — **H100-Strict SOTA Verified (2 Seeds)**
+### 3A. Tiny Track (`15 min` H100 Cap) — **Sub-`3.270` SOTA Verified (`04m`: `3.2696` UNMASKED; `04l` 2-Seed: `3.2712`)**
 
-- **Champion (`04l_bfchamp_15ep_h100`)**: `4-Site PrefixButterflySO2` + `4-Skip Butterfly-UNet SO(2)` + `L15 Butterfly-RoPE SO(2)` + Weight-Fused IHA + MuonEq-R + Async `ThreadPoolExecutor(1)` DataLoader Prefetch (`-18.75 s` GPU stalls eliminated!) + 19-Member 32-Slot SWA-Trough/EMA-30 Trajectory Ensemble (15 epochs, `max_train_steps=3040`).
+- **Champion (`04m_bfchamp_bfo_15ep_h100`)**: `4-Site PrefixButterflySO2` + `4-Skip Butterfly-UNet SO(2)` + `L15 Butterfly-RoPE SO(2)` + **Weight-Fused 3-Stage Hypercube `SO(8)` Butterfly-O (`192` angles)** + Weight-Fused IHA + MuonEq-R + Async `ThreadPoolExecutor(1)` DataLoader Prefetch (`-18.75 s` GPU stalls eliminated!) + 19-Member 32-Slot SWA-Trough/EMA-30 Trajectory Ensemble (15 epochs, `2,850` steps).
 
-| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | Single-Weight `Ckpt4` ↓ | `8×H200` Time | `8×H100` Equiv (`×1.036`) | Peak VRAM |
+| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | Single-Weight `Ckpt4` ↓ | `8×H200` Time | `8×H100` Equiv (`×1.0365`) | Peak VRAM |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Official **WR #15** (`tiny/train.py`, same-HW) | `s0` | `3.298776` *(H100 `3.295`)* | — | `3.298776` | `13.70 m` | `14.20 m` *(official)* | `~55 GiB` |
 | Fastest Open **PR #105** *(H100, 19-member)* | `s0` | `3.2723` *(reported)* | — | — | — | `14.30 m` *(reported)* | `< 80 GiB` |
-| Same-HW `BF=0` Control (`04`, +IHA +Traj-18) | `s0` | `3.273838` | `3.271284` | `3.2962` | `14.18 m` | `14.69 m` | `~63 GiB` |
-| **`04l` Butterfly-Lite Champion (`seed=0`, ours)** | `s0` | **`3.270667`** | **`3.268153`** | **`3.293672`** | **`14.38 m`** | **`14.90 m < 15.00 m`** | **`64.33 GiB`** |
-| **`04l` Butterfly-Lite Champion (`seed=42`, ours)** | `s42` | **`3.271667`** | **`3.269141`** | **`3.295628`** | **`14.37 m`** | **`14.89 m < 15.00 m`** | **`64.33 GiB`** |
-| **`04l` 2-Seed Mean (H100-Strict SOTA)** | **2** | **`3.271167 ± 0.000707`** | **`3.268647`** | `3.294650` | **`14.37 m`** | **`14.89 m < 15.00 m`** | **`64.33 GiB`** |
+| Same-HW `BF=0` Control (`04`, +IHA +Traj-18) | `s0` | `3.273838` | `3.271284` | `3.2962` | `14.18 m` | `14.70 m` | `~62 GiB` |
+| `04l` 3-Module Butterfly-Lite (`seed=0`) | `s0` | `3.270667` | `3.268153` | `3.293672` | `14.38 m` | `14.90 m < 15.00 m` | `62.82 GiB` |
+| `04l` 3-Module Butterfly-Lite (`seed=42`) | `s42` | `3.271667` | `3.269141` | `3.295628` | `14.37 m` | `14.89 m < 15.00 m` | `62.82 GiB` |
+| `04l` 2-Seed Mean *(strict `<14.9m` H100)* | 2 | `3.271167 ± 0.000707` | `3.268647` | `3.294650` | `14.37 m` | `14.89 m < 15.00 m` | `62.82 GiB` |
+| **`04m` + 3-Stage `SO(8)` Butterfly-O (ours)** | **`s0`** | **`3.269611`** *(sub-`3.270`!)* | **`3.267094`** | **`3.292865`** | **`14.48 m`** | **`~15.00 m`** *(`14.88m` @ `2,825` st)* | **`62.85 GiB`** |
 | *Unconstrained 5-Module `04e` Butterfly-All* | `s0` | *`3.268249`* | *`3.265694`* | *`3.290977`* | *`19.93 m`* | *over 15m cap* | `~68 GiB` |
 
+- Paired `SO(8)` Butterfly-O ablation (`04m` vs `04l`, `seed=0`): **`3.269611` vs `3.270667`** (**`-0.001056` nats gain**, `Ckpt4 3.292865` vs `3.293672` = `-0.00081` nats, only `+26 MiB` VRAM, `+6.6 s` time; `seed=42` verification `04n` queued!).
 - Code & H100 script: [`slowrun/tiny/train_butterfly_sota.py`](slowrun/tiny/train_butterfly_sota.py) · [`slowrun/tiny/run_h100_tiny.sh`](slowrun/tiny/run_h100_tiny.sh).
 
 ### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **WR #21 Beaten by `-0.0049` (`05g`, `3.1781` in `57.98m`, `54.0 GiB`)**

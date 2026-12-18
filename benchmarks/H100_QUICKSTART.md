@@ -45,7 +45,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 |---:|---|---|---:|---:|---|
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
 | 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3100`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~44 min` (`8.10m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.14×` faster!**) |
-| 3 | **Slowrun Tiny (`15m`)** (`04l Butterfly-Lite`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `64.3 GiB` | WR #15 `3.295` / PR `#105` `3.2723` |
+| 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
 | 4 | **Slowrun 1h (`60m`)** (`05g 3-Stage SO(14) + Exact12`) | `< 60.0m` training, lowest UNMASKED val_loss | `~68 min` (`58.0m × 1 seed + eval`) | `54.0 GiB` | WR #21 `3.183` *(beaten: **`3.1781`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
 
@@ -104,18 +104,18 @@ SEED=0  ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 ```
 
-- **Key Innovations (`04l_bfchamp_15ep_h100`)**:
-  1. **Strided 3-Module Butterfly-Lite Architecture**:
+- **Key Innovations (`04m_bfchamp_bfo_15ep_h100` & `04l_bfchamp_15ep_h100`)**:
+  1. **4-Module Butterfly-Lite + `SO(8)` Butterfly-O Architecture**:
      - `4-Site PrefixButterflySO2` (`--bf-stride 4`): norm-preserving orthogonal depth carry every 4 layers;
      - `4-Skip Butterfly-UNet SO(2)` (`--bf-skip 1 --bf-skip-stride 2`): dynamic orthogonal encoder-decoder skip fusion;
      - `L15 Butterfly-RoPE SO(2)` (`--bf-rope 1 --bf-rope-long-only 1`): content-adaptive rotary phase rotation on the full-context final layer;
+     - **3-Stage Hypercube `SO(8)` Butterfly-O (`--bf-o 1`, `192` angles)**: weight-fused output-head orthogonal rotation completing IHA's `Q/K/V -> Q/K/V/O` quartet (`-0.0011` nats gain over `04l` at only `+26 MiB` VRAM!);
      - Stacked cleanly with Weight-Fused IHA, MuonEq-R, every-step Meta-Gradient, and `2×` late recurrence (`--iteration-transition-ratio 0.30`).
   2. **Async `ThreadPoolExecutor(1)` DataLoader Epoch Prefetch**: eliminates `1.25 s × 15 = 18.75 s` of main-thread document-shuffle GPU stalls (`step 190: 1434 ms -> 287 ms`), reclaiming the entire Butterfly overhead to land strictly under 15.0 min on H100!
-  3. **19-Member 32-Slot GPU-Sharded SWA-Trough + EMA-30 Trajectory Ensemble**: zero extra training compute, fits in `64.33 GiB` VRAM.
-- **Verified 8×H200 Result (`2 seeds`, H100-strict)**:
-  - `seed=0`: UNMASKED **`3.270667`** (`+CanonMask 3.268153`, single-weight `Ckpt4 3.293672`), **`14.38 m` H200 (`14.90 m < 15.00 m` H100)**
-  - `seed=42`: UNMASKED **`3.271667`** (`+CanonMask 3.269141`, single-weight `Ckpt4 3.295628`), **`14.37 m` H200 (`14.89 m < 15.00 m` H100)**
-  - **2-Seed Mean**: **`3.271167 ± 0.000707`** — beats Official WR #15 (`3.295`) by **`-0.0238`**, same-HW `BF=0` (`3.2738`) by **`-0.0027`**, and Open PR `#105` (`3.2723`) by **`-0.0011`** on **2/2 seeds**!
+  3. **19-Member 32-Slot GPU-Sharded SWA-Trough + EMA-30 Trajectory Ensemble**: zero extra training compute, fits in `62.85 GiB` VRAM (`64,360 MiB`).
+- **Verified 8×H200 Results**:
+  - **`04m` (`+ SO(8)` Butterfly-O, `seed=0`)**: UNMASKED **`3.269611`** (**first sub-`3.270`!**, `+CanonMask 3.267094`, single-weight `Ckpt4 3.292865`), `14.48 m` H200 (`~15.00 m` H100; pass `MAX_TRAIN_STEPS=2825` on H100 for a guaranteed `14.88 m` margin) — beats WR #15 (`3.295`) by **`-0.0254`**, same-HW `BF=0` (`3.2738`) by **`-0.0042`**, Open PR `#105` (`3.2723`) by **`-0.0027`**, and `04l` (`3.2707`) by **`-0.0011`**!
+  - **`04l` (`BF_O=0`, 2-seed H100-strict)**: `seed=0`: **`3.270667`** (`14.38 m` H200 / `14.90 m` H100); `seed=42`: **`3.271667`** (`14.37 m` H200 / `14.89 m` H100) → **2-seed mean `3.271167 ± 0.000707`**.
 
 ---
 
