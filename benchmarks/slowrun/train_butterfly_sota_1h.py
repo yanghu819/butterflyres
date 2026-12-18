@@ -123,7 +123,7 @@ parser.add_argument("--bf-skip-stride", type=int, default=1, help="Stride over d
 parser.add_argument("--bf-head", type=int, default=0, help="Enable 2-stage cyclic brick-wall Butterfly-Head SO(2) mixing (0/1)")
 parser.add_argument("--bf-swiglu", type=int, default=0, help="Enable dynamic Butterfly-SwiGLU SO(2) (gate,up) rotation (0/1)")
 parser.add_argument("--bf-rope", type=int, default=0, help="Enable content-adaptive Butterfly-RoPE SO(2) phase mixing (0/1)")
-parser.add_argument("--bf-rope-long-only", type=int, default=0, help="Restrict Butterfly-RoPE to final L layers (0=all, 1=last layer, 2=last 2 L layers)")
+parser.add_argument("--bf-rope-long-only", type=int, default=0, help="Restrict Butterfly-RoPE to L layers (0=all, 1=L29, 2=L27+L29, 3=all non-dupe L layers 3,7,11,23,27,29)")
 parser.add_argument("--skip-mid-evals", type=int, default=0, help="Skip mid-training epoch val evals before dupe/SWA to save wall-clock (0/1)")
 parser.add_argument("--bf-lr", type=float, default=0.004, help="AdamW LR for Butterfly SO(2) modules")
 parser.add_argument("--bf-wd", type=float, default=0.0, help="AdamW WD for PrefixButterflySO2")
@@ -335,6 +335,12 @@ class CausalSelfAttention(nn.Module):
             self.bf_rope = (layer_idx == config.n_layer - 1)
         elif config.bf_rope and config.bf_rope_long_only == 2:
             self.bf_rope = (layer_idx in (config.n_layer - 3, config.n_layer - 1))
+        elif config.bf_rope and config.bf_rope_long_only == 3:
+            # All 6 non-dupe full-context L layers (3, 7, 11, 23, 27, 29 for 30L SSSL; excludes dupe layers 15..20)
+            pat = config.window_pattern.upper()
+            is_long = (pat[layer_idx % len(pat)] == "L") or (layer_idx == config.n_layer - 1)
+            in_dupe = (15 <= layer_idx < 21)
+            self.bf_rope = is_long and (not in_dupe)
         else:
             self.bf_rope = config.bf_rope
         if self.bf_head:
