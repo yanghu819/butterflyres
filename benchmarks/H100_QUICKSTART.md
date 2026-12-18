@@ -44,7 +44,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | Order | Track | Official Requirement | Est. 8×H100 Wall-Clock | Peak VRAM | Target / Baseline |
 |---:|---|---|---:|---:|---|
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
-| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3100`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~44 min` (`8.10m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.14×` faster!**) |
+| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3020`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~42 min` (`7.89m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.20×` Sub-8m!**) |
 | 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
 | 4 | **Slowrun 1h (`60m`)** (`05h 2-Stage SO(14) + Exact12`) | `< 60.0m` training, lowest UNMASKED val_loss | `~67 min` (`57.7m × 1 seed + eval`) | `54.0 GiB` | WR #21 `3.183` *(beaten: **`3.1774`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
@@ -77,8 +77,11 @@ DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_1_butterfly_o/run_h100
 **Directory:** [`modded_nanogpt/track_2_anvil_butterfly_o/`](modded_nanogpt/track_2_anvil_butterfly_o/)
 
 ```bash
-# Default verified n=5 champion (3,100 steps -> 8.10m H100 = 2.14x WR #18, val_loss 2.9071, p=0.00180):
+# Default verified Sub-8m H100 champion (3,020 steps -> 7.89m H100 = 2.20x WR #18, val_loss 2.9122, p=0.00378):
 DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+
+# High-margin mode (3,100 steps -> 8.10m H100 = 2.14x WR #18, val_loss 2.9071, p=0.00180):
+DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3060 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
 
 # Ultra-conservative margin mode (3,340 steps -> 8.71m H100 = 1.99x WR #18, val_loss 2.8931, p=3.0e-5):
 DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3300 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
@@ -90,8 +93,9 @@ DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3300 ./benchmarks/modded_nanogp
   3. **`STAGE_PRESET=bs32` Smooth Window Schedule**: batch taper `16 -> 24 -> 32 -> 24 -> 24`, full softmax switched on halfway through Stage 2 (`step 1914`), and Stage 4 trains at the **exact validation window `(11, 27)`** (zero train/eval YaRN gap!). Eliminates the `±0.015` seed variance and Stage-2 FP8 NaN spikes seen on smaller-batch `default` schedules.
   4. **Stability Sweet Spot**: `ANVIL_LR=0.020`, `ANVIL_WD=1.1`, `LM_WD_MUL=75.0`, `BF_O_LR_MUL=0.5` — **0/5 NaNs** and tight `±0.0034` std across all 5 seeds!
 - **Verified 8×H200 Results (`n = 5`, consecutive `seeds 0..4`)**:
-  - **Champion (`3,100` steps)**: `2.9061, 2.9025, 2.9069, 2.9150, 2.9052` → **`2.907140 ± 0.004696`** (`5/5 <= 2.915`, **`t = -6.1234`, `p = 0.001801 < 0.01`**), **`468.278 s ± 0.140 s`** (**`7.805 m` H200 → `8.103 m` H100 equiv = `2.141×` WR #18 `17.35m`**, **`2.114×` Open PR `#427` `17.13m`**), `60.98 GiB` (`62,443 MiB`).
-  - **Conservative mode (`3,340` steps)**: `2.8909, 2.8960, 2.8975, 2.8912, 2.8899` → **`2.893100 ± 0.003408`** (`5/5 <= 2.90`, **`t = -17.6493`, `p = 0.00003027`**), **`503.211 s ± 0.039 s`** (`8.387 m` H200 → `8.707 m` H100 equiv, `1.993×` WR #18), `60.95 GiB`.
+  - **Sub-8m Champion (`3,020` steps)**: `2.9073, 2.9100, 2.9133, 2.9151, 2.9154` → **`2.912220 ± 0.003490`** (`5/5 <= 2.9154`, **`t = -4.9853`, `p = 0.003784 < 0.01`**), **`456.003 s ± 0.503 s`** (**`7.600 m` H200 → `7.890 m` Sub-8m H100 = `2.199×` WR #18 `17.35m`**, **`2.171×` Open PR `#427` `17.13m`**), `60.98 GiB` (`62,441 MiB`).
+  - **High-margin mode (`3,100` steps)**: `2.9061, 2.9025, 2.9069, 2.9150, 2.9052` → **`2.907140 ± 0.004696`** (`5/5 <= 2.915`, **`t = -6.1234`, `p = 0.001801 < 0.01`**), **`468.278 s ± 0.140 s`** (`7.805 m` H200 → `8.103 m` H100, `2.141×` WR #18), `60.98 GiB`.
+  - **Ultra-safe mode (`3,340` steps)**: `2.8909, 2.8960, 2.8975, 2.8912, 2.8899` → **`2.893100 ± 0.003408`** (`5/5 <= 2.90`, **`t = -17.6493`, `p = 0.00003027`**), **`503.211 s ± 0.039 s`** (`8.387 m` H200 → `8.707 m` H100, `1.993×` WR #18), `60.95 GiB`.
 
 ---
 
