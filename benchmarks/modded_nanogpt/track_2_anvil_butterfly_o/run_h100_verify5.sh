@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Modded-NanoGPT Track 2 (val_loss <= 2.92, n=5, p < 0.01) — T2-BS32-BFO
 # ANVIL-2 Full-FP8 + BS32 Smooth Window Schedule + Single-Kernel Register-Fused 3-Stage SO(8) Butterfly-O (192 params)
-# Measured on 8xH200 (3340 steps): 8.387m (503.21s), val_loss=2.893100 +- 0.003408 (t=-17.65, p=0.000030), peak alloc=62.4 GiB
-# Projected on 8xH100 SXM 80GB: ~8.71m at 3340 steps (1.99x WR #18 17.35m) or ~7.65m at 2940 steps (2.27x WR #18)
+# Measured on 8xH200 (3100 steps, default): 7.805m (468.28s), val_loss=2.907140 +- 0.004696 (5/5 <= 2.915, t=-6.12, p=0.00180), peak alloc=60.98 GiB
+# Projected on 8xH100 SXM 80GB: ~8.10m at 3100 steps (2.14x WR #18 17.35m) | conservative 3340 steps: ~8.71m (val=2.8931, p=3.0e-5)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -31,7 +31,7 @@ export LM_WD_MUL=75.0
 export ANVIL_LR=0.020
 export ANVIL_WD=1.1
 export NGRAM_PERIOD4_START=1200
-export NUM_SCHEDULED_ITERATIONS="${NUM_SCHEDULED_ITERATIONS:-3300}"
+export NUM_SCHEDULED_ITERATIONS="${NUM_SCHEDULED_ITERATIONS:-3060}"
 export NUM_EXTENSION_ITERATIONS="${NUM_EXTENSION_ITERATIONS:-40}"
 export VAL_LOSS_EVERY=0
 
