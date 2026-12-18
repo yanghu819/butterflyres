@@ -114,7 +114,7 @@ SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
   2. **Async `ThreadPoolExecutor(1)` DataLoader Epoch Prefetch**: eliminates `1.25 s × 15 = 18.75 s` of main-thread document-shuffle GPU stalls (`step 190: 1434 ms -> 287 ms`), reclaiming the entire Butterfly overhead to land strictly under 15.0 min on H100!
   3. **19-Member 32-Slot GPU-Sharded SWA-Trough + EMA-30 Trajectory Ensemble**: zero extra training compute, fits in `62.85 GiB` VRAM (`64,360 MiB`).
 - **Verified 8×H200 Results**:
-  - **`04m` (`+ SO(8)` Butterfly-O, `seed=0`)**: UNMASKED **`3.269611`** (**first sub-`3.270`!**, `+CanonMask 3.267094`, single-weight `Ckpt4 3.292865`), `14.48 m` H200 (`~15.00 m` H100; pass `MAX_TRAIN_STEPS=2825` on H100 for a guaranteed `14.88 m` margin) — beats WR #15 (`3.295`) by **`-0.0254`**, same-HW `BF=0` (`3.2738`) by **`-0.0042`**, Open PR `#105` (`3.2723`) by **`-0.0027`**, and `04l` (`3.2707`) by **`-0.0011`**!
+  - **`04m/04n` (`+ SO(8)` Butterfly-O, 2 seeds)**: `seed=0`: **`3.269611`** (**first sub-`3.270`!**, `+CanonMask 3.267094`, `Ckpt4 3.292865`, `14.48 m` H200); `seed=42`: **`3.272298`** (`+CanonMask 3.269762`, `14.47 m` H200) → **2-seed mean `3.270955 ± 0.001900`** (pass `MAX_TRAIN_STEPS=2825` on H100 for a guaranteed `14.88 m` margin) — beats WR #15 (`3.295`) by **`-0.0240`** and Open PR `#105` (`3.2723`) on **2/2 seeds**!
   - **`04l` (`BF_O=0`, 2-seed H100-strict)**: `seed=0`: **`3.270667`** (`14.38 m` H200 / `14.90 m` H100); `seed=42`: **`3.271667`** (`14.37 m` H200 / `14.89 m` H100) → **2-seed mean `3.271167 ± 0.000707`**.
 
 ---

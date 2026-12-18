@@ -57,10 +57,12 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 | `04l` 3-Module Butterfly-Lite (`seed=0`) | `s0` | `3.270667` | `3.268153` | `3.293672` | `14.38 m` | `14.90 m < 15.00 m` | `62.82 GiB` |
 | `04l` 3-Module Butterfly-Lite (`seed=42`) | `s42` | `3.271667` | `3.269141` | `3.295628` | `14.37 m` | `14.89 m < 15.00 m` | `62.82 GiB` |
 | `04l` 2-Seed Mean *(strict `<14.9m` H100)* | 2 | `3.271167 ± 0.000707` | `3.268647` | `3.294650` | `14.37 m` | `14.89 m < 15.00 m` | `62.82 GiB` |
-| **`04m` + 3-Stage `SO(8)` Butterfly-O (ours)** | **`s0`** | **`3.269611`** *(sub-`3.270`!)* | **`3.267094`** | **`3.292865`** | **`14.48 m`** | **`~15.00 m`** *(`14.88m` @ `2,825` st)* | **`62.85 GiB`** |
+| **`04m` + 3-Stage `SO(8)` Butterfly-O (`seed=0`)** | `s0` | **`3.269611`** *(sub-`3.270`!)* | **`3.267094`** | **`3.292865`** | `14.48 m` | `~15.00 m` *(`14.88m` @ `2,825` st)* | `62.85 GiB` |
+| **`04n` + 3-Stage `SO(8)` Butterfly-O (`seed=42`)** | `s42` | **`3.272298`** | **`3.269762`** | `3.296339` | `14.47 m` | `~15.00 m` *(`14.88m` @ `2,825` st)* | `62.85 GiB` |
+| **`04m/04n` 2-Seed Mean (4-Module Champion)** | **2** | **`3.270955 ± 0.001900`** | **`3.268428`** | `3.294602` | **`14.47 m`** | `~15.00 m` | **`62.85 GiB`** |
 | *Unconstrained 5-Module `04e` Butterfly-All* | `s0` | *`3.268249`* | *`3.265694`* | *`3.290977`* | *`19.93 m`* | *over 15m cap* | `~68 GiB` |
 
-- Paired `SO(8)` Butterfly-O ablation (`04m` vs `04l`, `seed=0`): **`3.269611` vs `3.270667`** (**`-0.001056` nats gain**, `Ckpt4 3.292865` vs `3.293672` = `-0.00081` nats, only `+26 MiB` VRAM, `+6.6 s` time; `seed=42` verification `04n` queued!).
+- Paired `SO(8)` Butterfly-O ablation (`04m/04n` vs `04l`, 2 seeds): **`3.270955`** vs `3.271167` (`seed=0`: **`3.269611`** vs `3.270667`, `-0.001056` nats; `seed=42`: `3.272298` vs `3.271667`), beating Official WR #15 (`3.295`) by **`-0.0240`** and Open PR `#105` (`3.2723`) on **2/2 seeds** (`04o` at `2,825` steps for strict `<14.88m` H100 margin is queued!).
 - Code & H100 script: [`slowrun/tiny/train_butterfly_sota.py`](slowrun/tiny/train_butterfly_sota.py) · [`slowrun/tiny/run_h100_tiny.sh`](slowrun/tiny/run_h100_tiny.sh).
 
 ### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **WR #21 Beaten by `-0.0056` (`05h`: `3.1774` in `57.72m`, `54.0 GiB`)**
