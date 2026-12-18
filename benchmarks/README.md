@@ -1,6 +1,6 @@
 # External Benchmark Suite — ButterflyRes
 
-Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H100_QUICKSTART.md`](H100_QUICKSTART.md)), and audited results evaluating **ButterflyRes** (`SO(2)` / `SO(6)` / `SO(8)` / `SO(14)` orthogonal Butterfly modules) across **four independent public LLM pretraining benchmarks** beyond NextTransformer 49B (PR `#128`, **MERGED**).
+Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H100_QUICKSTART.md`](H100_QUICKSTART.md)), raw 8×H200 verification logs ([ModelScope `benchmarks/logs/`](https://modelscope.cn/models/torushy/butterflyres/files)), and audited results evaluating **ButterflyRes** (`SO(2)` / `SO(6)` / `SO(8)` / `SO(14)` orthogonal Butterfly modules) across **four independent public LLM pretraining benchmarks** beyond NextTransformer 49B (PR `#128`, **MERGED**).
 
 > **Hardware Disclosure:** All external benchmark runs below were executed on `8×H200 141GB` alongside unmodified same-hardware upstream baselines (`PR #422`, `WR #18`, `WR #15`) to report exact same-hardware speedups and measured H200→H100 calibration factors. Every speedrun/slowrun champion fits comfortably inside **80 GB H100 VRAM** (`35.7–64.3 GiB` peak allocated) and is ready for one-command official 8×H100 PR verification via [`H100_QUICKSTART.md`](H100_QUICKSTART.md).
 

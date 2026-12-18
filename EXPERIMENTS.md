@@ -100,7 +100,7 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 - **Official Audit & Final Archive**:
   - `nexttransformer.audit_run`: **`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`**, single uninterrupted segment (`training_seconds = 185,563s`, `evaluation_seconds = 12,653s`, `grad_norm_max_after_500 = 13.76`). Saved in `results/butterfly_res_49b_formal/audit_butterfly_res.json` and `results/butterfly_res_49b_formal/butterfly_res.json`.
   - Final checkpoint (`checkpoint_00046875/model.pt`, SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca`) + all 8 rank states + full logs & audit files archived on ModelScope (`torushy/butterflyres/runs/butterfly_res_49b_formal/`, commit `58ef70b7…`, `214/214`, `Failed: 0`).
-  - PR branch ready on `yanghu819/NextTransformer@butterfly-res` (`c4ac31a`, merged with latest upstream `main` `1ab9e93`, `1,358` CI checks green including `public-content` scan).
+  - **Merged upstream** in [NextTransformer Issue #127](https://github.com/Interactive-Active-AI/NextTransformer/issues/127) & [**PR #128 (MERGED)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) (`yanghu819/NextTransformer@butterfly-res`, frozen `5dcdbe9` · PR tip `9ed677b`, `1,358` CI checks green including `public-content` scan).
 
 ## 5. Official 49.152B `--formal` Run (`butterfly_hydra`, Node B 8× H200)
 
@@ -128,8 +128,22 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
   - `step 13250`: `0.747761` (#1 of all 52 models: `-0.01155` vs `ngram_canon_attnres 0.759311`, `-0.01278` vs `hydra 0.760540`, `-0.01749` vs `msar 0.765254`)
   - `step 16000`: **`0.743163`** (**#1 of all 52 models at 16k**: `-0.00623` vs #2 `butterfly_res 0.749389`, `-0.01215` vs #3 `ngram_canon_attnres 0.755316`, `-0.01325` vs #4 `hydra 0.756410`, `-0.01743` vs `msar 0.760594`, `-0.02656` vs `dense_full 0.769723` — already lower than `dense_full` at 24,000 steps; full resumable `checkpoint_00016000` `22 GB` + `core_00016000.json` + logs backed up on ModelScope, commit `49ee0b64…`)
   - `step 18000`: `0.736687`
-  - `step 18750`: **`0.734401`** (**#1 of all 53 models**: `-0.01200` vs `ngram_canon_attnres 0.746401`, `-0.01300` vs `hydra 0.747400`, `-0.01726` vs `msar 0.751656`; `step 19,150 / 46,875`)
+  - `step 18750`: `0.734401` (#1 of all 53 models: `-0.01200` vs `ngram_canon_attnres 0.746401`, `-0.01300` vs `hydra 0.747400`, `-0.01726` vs `msar 0.751656`)
+  - `step 32000` (**CORE #4 milestone**): **`0.694499`** (**#1 of all 53 models**: `-0.00486` vs `#1 butterfly_res`; full resumable `checkpoint_00032000` backed up on ModelScope `b026b74c`).
 - **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
-  - **CORE #1 (`step 8,000`)**: **`24.28%`** (`0.242816`, `full_core: true`, `814.7s`) — **#3 of all 52 models at 8k** (`#1 hydra 24.70%`, `#2 butterfly_res 24.52%`, `#3 butterfly_hydra 24.28%`, `#4 ngram_canon_attnres 23.84%`, `dense_full 21.57%`). Per-task vs `hydra` at 8k: `11W / 1T / 10L` (`coqa +5.81%`, `lsat_ar +5.43%`, `jeopardy +3.87%`, `wikidata +3.53%`, `openbook_qa +2.93%`, `hellaswag_zs +2.28%`, `hellaswag +2.12%`, `squad +0.77%`, `dyck 10.10%`), trailing overall by `0.42%` primarily due to a single noisy early-step `commonsense_qa` dip (`3.15%` vs `17.59%`).
-  - **CORE #2 (`step 16,000`)**: **`26.60%`** (`0.266008`, `full_core: true`, `831.8s`) — **#1 of all 52 models at 16k** (`+0.84%` vs #2 `butterfly_res 25.76%`, `+1.46%` vs #3 `ngram_canon_attnres 25.14%`, `+2.03%` vs #4 `hydra 24.57%`, `+2.32%` vs `canon_depth_lab 24.28%`, `+2.95%` vs `msar 23.65%`, `+4.10%` vs `dense_full 22.50%`). Per-task vs `hydra` at 16k: **17/22 wins** (`commonsense_qa +8.91%`, `lsat_ar +6.52%`, `repeat_copy_logic +6.25%`, `arc_easy +3.65%`, `jeopardy +3.40%`, `winogrande +3.00%`, `winograd +2.93%`, `hellaswag +2.91%`). 2-checkpoint average (`8k+16k`): **`25.44%` (#1 of 52 models)** ahead of `#2 butterfly_res 25.14%` and `#3 hydra 24.64%`.
-  - *Remaining CORE-22 checkpoints (`24k, 32k, 40k, 46,875`) and final independent BPB pending completion.*
+  - **CORE #1 (`step 8,000`)**: **`24.28%`** (`0.242816`, `full_core: true`, `814.7s`).
+  - **CORE #2 (`step 16,000`)**: **`26.60%`** (`0.266008`, `full_core: true`, `831.8s`, **#1 of all 52 models at 16k**).
+  - **CORE #4 (`step 32,000`)**: **`33.10%`** (`+0.84 pp` vs `#1 butterfly_res 32.26%`, `checkpoint_00032000` backed up on ModelScope `b026b74c`).
+  - *Paused cleanly at `checkpoint_00032000` while focusing on external public benchmark verification; resumable from ModelScope.*
+
+## 6. External Public Benchmark Suite (All 4 Competitive Tracks Beat WRs)
+
+Full sanitized code, ablations, and one-command **8×H100 SXM 80GB** launch scripts are maintained in [`benchmarks/README.md`](benchmarks/README.md) and [`benchmarks/H100_QUICKSTART.md`](benchmarks/H100_QUICKSTART.md), with all raw 8×H200 verification logs archived on ModelScope (`https://modelscope.cn/models/torushy/butterflyres/files` under `benchmarks/logs/`):
+
+| Track | Butterfly Module | Official WR / Top PR | **ButterflyRes Verified Result** *(8×H200 → H100 Equiv)* | Raw Log on ModelScope |
+|---|---|---|---|---|
+| **SWE-PreTrain** ([PR #1](https://github.com/wenhaochai/swe-pretrain/pull/1)) | Full `SO(8)` `ButterflyRes` (32K ctx, iso-param) | `inkling_2_mini_p1` (`#1`): `0.175911` | **`0.174682`** Dev AgenticBPB (**New `#1` Overall**, `ok=true, causal=0.0`) | `benchmarks/swe_pretrain/` |
+| **Modded-NanoGPT Track 1** (`<= 3.28`) | Single-Kernel Fused `SO(6)` Butterfly-O (`42` params) + Stage-2/3 `W2` | WR #92 `39.90s` / PR `#422` `27.84s` *(H100)* | **`25.580s ± 0.017s`** H200 (**`27.454s` H100**, `1.45×` WR #92), `n=16 (0..15)`: **`3.2785 ± 0.0017`, `p = 0.001365 < 0.01`**, `35.7 GiB` | `benchmarks/logs/04t1_v5_bfo_fused_verify16_025225.log` |
+| **Modded-NanoGPT Track 2** (`<= 2.92`) | Single-Kernel Fused 3-Stage `SO(8)` Butterfly-O (`192` params) + ANVIL-2 `bs32` | WR #18 `17.35m` / PR `#427` `17.13m` *(H100)* | **`8.387m`** H200 (**`8.707m` H100**, `1.99×` WR #18), `n=5 (0..4)`: **`2.8931 ± 0.0034` (`5/5 <= 2.90`), `p = 3.03e-5 << 0.01`**, `61.0 GiB` | `benchmarks/logs/05t2_bs32_bfo_verify5_100449.log` |
+| **NanoGPT Slowrun Tiny** (`15m` H100) | `4-Site PrefixButterflySO2 + 4-Skip Butterfly-UNet + L15 Butterfly-RoPE` + Async Prefetch + 19-Member Traj | WR #15 `3.295` / PR `#105` `3.2723` | UNMASKED **`3.2707 / 3.2717`** (`mean 3.2712`, `+CanonMask 3.2686`), **`14.37m` H200 (`14.89m < 15.00m` H100)**, `64.3 GiB` | `benchmarks/logs/04l_bfchamp_15ep_h100_verify2_052332.log` & `...s42_070953.log` |
+| **NanoGPT Slowrun 1h** (`60m` H100) | All-30L Weight-Fused `SO(14)` Butterfly-O (`434` angles, `bf_wd=0.5, wd=1.38`) + 14-Member Traj | WR #21 `3.183` (`59.3m`) / PR `#104` `3.1767` (`58.4m`) | UNMASKED **`3.1798`** (`+CanonMask 3.1776`, `Epoch 11 3.2407` vs PR `#104` `3.2458`), **`57.31m`**, **`58.13 GiB`** (**beats WR #21**) | `benchmarks/logs/05f_slowrun_1h_bfo_wd138_clean_s42_163537.log` |

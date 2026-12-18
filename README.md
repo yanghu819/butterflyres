@@ -72,7 +72,8 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 | **Final Checkpoint (`step 46,875`)** | [ModelScope `checkpoint_00046875/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/checkpoint_00046875/`) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · Commit `58ef70b7…` |
 | **Full Logs, 189 Vals & 6 COREs** | [ModelScope `meta/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/meta/`) | Direct [`run_status.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/meta/run_status.json) · [`complete.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json) |
 | **Cumulative Audit & Run Record** | [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `audit_butterfly_res.json` (`ok: true`) · `butterfly_res.json` |
-| **Step-by-Step Repro Guide** | [`REPRODUCE.md`](REPRODUCE.md) | Download, SHA-256 check, `audit_run`, CPU+CUDA tests & `--formal` launch |
+| **External Benchmark Logs & Manifest** | [ModelScope `benchmarks/logs/`](https://modelscope.cn/models/torushy/butterflyres/files) · [`benchmarks/README.md`](benchmarks/README.md) | All verified Track 1 (`n=16`), Track 2 (`n=5`), Slowrun Tiny (`2 seeds`), Slowrun 1h (`05f`) & SWE-PreTrain logs |
+| **Step-by-Step Repro Guide** | [`REPRODUCE.md`](REPRODUCE.md) · [`benchmarks/H100_QUICKSTART.md`](benchmarks/H100_QUICKSTART.md) | NextTransformer `--formal` repro + turnkey 8×H100 SXM 80GB playbook |
 
 ---
 

@@ -112,7 +112,8 @@ parser.add_argument("--mg-plastic", type=str, default="matrix_all", choices=["ma
 parser.add_argument("--max-train-steps", type=int, default=0, help="Stop after this many steps (0 = full num_epochs)")
 parser.add_argument("--use-butterfly", type=int, default=1, help="Enable Single-Point PrefixButterflySO2 (0/1)")
 parser.add_argument("--bf-stride", type=int, default=2, help="Layer stride for PrefixButterflySO2 (2=15 sites, 3=10 sites, 5=6 sites)")
-parser.add_argument("--bf-o", type=int, default=0, help="Enable zero-overhead weight-fused 2-stage cyclic SO(H) Butterfly-O folded into c_proj (0/1)")
+parser.add_argument("--bf-o", type=int, default=0, help="Enable zero-overhead weight-fused cyclic SO(H) Butterfly-O folded into c_proj (0/1)")
+parser.add_argument("--bf-o-stages", type=int, default=2, help="Number of Givens stages for Butterfly-O (2=cyclic stride-1, 3=+antipodal chord H/2)")
 parser.add_argument("--bf-skip", type=int, default=0, help="Enable dynamic Butterfly-UNet SO(2) orthogonal skip fusion (0/1)")
 parser.add_argument("--bf-skip-static", type=int, default=0, help="Enable zero-overfit static group-wise SO(2) Butterfly-UNet skip fusion (240 angles, 0/1)")
 parser.add_argument("--bf-static", type=int, default=0, help="Enable zero-overfit static group-wise 2-stream SO(2) ButterflyRes depth memory (0/1)")
@@ -131,6 +132,7 @@ parser.add_argument("--use-fp8-attn", type=int, default=0, help="Enable Hopper F
 parser.add_argument("--doc-seed-offset", type=int, default=0, help="Seed offset for document/batch shuffling")
 parser.add_argument("--save-ens-logprobs", type=str, default="", help="Prefix path to save per-rank ensemble log-probs")
 parser.add_argument("--trajectory-ensemble", type=int, default=1, help="Enable Peak/Min/Cycle/Window Trajectory Probability Ensemble (0/1)")
+parser.add_argument("--traj-mode", type=str, default="legacy14", choices=["legacy14", "exact12"], help="Trajectory ensemble tracker mode")
 parser.add_argument("--use-canon-mask", type=int, default=1, help="Also report exact GPT-2 BPE canonical-masked val loss")
 args = parser.parse_args()
 
@@ -275,6 +277,7 @@ class GPTConfig:
     bf_static: bool = False
     bf_stride: int = 2
     bf_o: bool = False
+    bf_o_stages: int = 2
     bf_skip: bool = False
     bf_skip_static: bool = False
     bf_skip_stride: int = 1
@@ -326,6 +329,7 @@ class CausalSelfAttention(nn.Module):
         self.use_fp8_attn = config.use_fp8_attn
         self.bf_head = config.bf_head
         self.bf_o = config.bf_o
+        self.bf_o_stages = config.bf_o_stages
         if config.bf_rope and config.bf_rope_long_only == 1:
             self.bf_rope = (layer_idx == config.n_layer - 1)
         elif config.bf_rope and config.bf_rope_long_only == 2:
@@ -335,7 +339,7 @@ class CausalSelfAttention(nn.Module):
         if self.bf_head:
             self.bf_head_w = nn.Parameter(torch.zeros(self.n_head, 32))
         if self.bf_o:
-            self.bf_o_theta = nn.Parameter(torch.zeros(self.n_head))
+            self.bf_o_theta = nn.Parameter(torch.zeros((self.n_head // 2) * self.bf_o_stages))
         if self.bf_rope:
             self.bf_rope_pairs = self.head_dim // 4
             self.bf_rope_w = nn.Parameter(torch.zeros(2 * self.n_head * self.bf_rope_pairs, 32))
@@ -350,6 +354,31 @@ class CausalSelfAttention(nn.Module):
         """Fuse mixing matrix into projection weight: W_fused[h] = sum_m mix[h,m]*W[m]."""
         d = self.head_dim
         return (mix @ weight.view(H, d, -1).flatten(1)).view_as(weight)
+
+    def _build_bf_o_matrix(self, dtype):
+        """Construct exact HxH SO(H) Butterfly rotation matrix on tiny HxH registers (1-pass weight fusion)."""
+        H_o = self.n_head
+        half_h = H_o // 2
+        th = 1.5 * torch.tanh(self.bf_o_theta.float())
+        c, s = torch.cos(th), torch.sin(th)
+        R = torch.eye(H_o, device=th.device, dtype=torch.float32)
+        c1, s1 = c[:half_h], s[:half_h]
+        a1, b1 = R[0::2], R[1::2]
+        R = torch.stack((c1[:, None] * a1 + s1[:, None] * b1,
+                         -s1[:, None] * a1 + c1[:, None] * b1), dim=1).reshape(H_o, H_o)
+        if self.bf_o_stages >= 2:
+            c2, s2 = c[half_h:2 * half_h], s[half_h:2 * half_h]
+            R_sh = torch.roll(R, shifts=-1, dims=0)
+            a2, b2 = R_sh[0::2], R_sh[1::2]
+            R_sh = torch.stack((c2[:, None] * a2 + s2[:, None] * b2,
+                                -s2[:, None] * a2 + c2[:, None] * b2), dim=1).reshape(H_o, H_o)
+            R = torch.roll(R_sh, shifts=1, dims=0)
+        if self.bf_o_stages >= 3:
+            c3, s3 = c[2 * half_h:3 * half_h], s[2 * half_h:3 * half_h]
+            a3, b3 = R[:half_h], R[half_h:]
+            R = torch.cat((c3[:, None] * a3 + s3[:, None] * b3,
+                           -s3[:, None] * a3 + c3[:, None] * b3), dim=0)
+        return R.to(dtype)
 
     def forward(self, x, ve, cos_sin, window_size, xsa_alpha=None):
         B, T, C = x.size()
@@ -417,20 +446,9 @@ class CausalSelfAttention(nn.Module):
         y = y.contiguous().view(B, T, -1)
         wo = self.c_proj.weight
         if self.bf_o and self.n_head % 2 == 0:
-            # Zero-overhead weight-fused 2-stage cyclic SO(H) Butterfly-O folded directly into c_proj.weight
-            H_o, hd = self.n_head, self.head_dim
-            half_h = H_o // 2
-            th = 1.5 * torch.tanh(self.bf_o_theta.float())
-            c, s = torch.cos(th).to(wo.dtype), torch.sin(th).to(wo.dtype)
-            w4 = wo.view(-1, H_o, hd)
-            c1, s1 = c[:half_h].view(1, half_h, 1), s[:half_h].view(1, half_h, 1)
-            a1, b1 = w4[:, 0::2, :], w4[:, 1::2, :]
-            w4 = torch.stack((c1 * a1 + s1 * b1, -s1 * a1 + c1 * b1), dim=2).reshape(-1, H_o, hd)
-            w4_sh = torch.roll(w4, shifts=-1, dims=1)
-            c2, s2 = c[half_h:].view(1, half_h, 1), s[half_h:].view(1, half_h, 1)
-            a2, b2 = w4_sh[:, 0::2, :], w4_sh[:, 1::2, :]
-            w4_sh = torch.stack((c2 * a2 + s2 * b2, -s2 * a2 + c2 * b2), dim=2).reshape(-1, H_o, hd)
-            wo = torch.roll(w4_sh, shifts=1, dims=1).reshape(wo.shape)
+            # Single-pass matrix-fused SO(H) Butterfly-O folded directly into c_proj.weight
+            R = self._build_bf_o_matrix(wo.dtype)
+            wo = torch.einsum("hm,cmd->chd", R, wo.view(-1, self.n_head, self.head_dim)).reshape(wo.shape)
         if self.use_fp8_attn and self.training and fp8_linear is not None:
             return self.resid_dropout(fp8_linear(y, wo))
         return self.resid_dropout(F.linear(y, wo.type_as(y)))
@@ -1378,7 +1396,7 @@ config = GPTConfig(vocab_size=vocab_size, dropout=args.dropout,
                    use_iha=args.iha, iha_mix_v=args.iha,
                    use_butterfly=bool(args.use_butterfly),
                    bf_static=bool(args.bf_static),
-                   bf_stride=args.bf_stride, bf_o=bool(args.bf_o),
+                   bf_stride=args.bf_stride, bf_o=bool(args.bf_o), bf_o_stages=args.bf_o_stages,
                    bf_skip=bool(args.bf_skip), bf_skip_static=bool(args.bf_skip_static), bf_skip_stride=args.bf_skip_stride,
                    bf_head=bool(args.bf_head), bf_swiglu=bool(args.bf_swiglu),
                    bf_rope=bool(args.bf_rope), bf_rope_long_only=args.bf_rope_long_only,
@@ -1503,7 +1521,175 @@ eval_steps = EVAL_TOKENS // (args.device_batch_size * MAX_SEQ_LEN * ddp_world_si
 dupe_active = False
 
 late_checkpoint_paths = []  # paths to saved epoch checkpoints for logit averaging
-# Zero-overhead GPU-sharded 20-Member Trajectory Tracker (<2ms/tick, BF16-archived, fits 80 GB H100):
+# Zero-overhead GPU-sharded Trajectory Tracker (legacy14 or exact12)
+class Exact12Tracker:
+    """Exact every-step FP32 GPU-sharded trajectory tracker for 12 closed-form ensemble members."""
+    def __init__(self, params, rank, world_size, device, num_iterations, num_epochs):
+        self.params = list(params)
+        self.rank = rank
+        self.ws = world_size
+        self.device = device
+        sizes = [p.numel() for p in self.params]
+        self.total = sum(sizes)
+        self.chunk = (self.total + world_size - 1) // world_size
+        self.lo = min(rank * self.chunk, self.total)
+        self.hi = min(self.lo + self.chunk, self.total)
+        self.pieces = []
+        off = 0
+        for p, n in zip(self.params, sizes):
+            a, b = max(off, self.lo), min(off + n, self.hi)
+            if a < b:
+                self.pieces.append((p, a - off, b - off, a - self.lo))
+            off += n
+        spe = num_iterations / float(num_epochs)
+        self.e6 = int(round(6 * spe))
+        self.e7 = int(round(7 * spe))
+        self.e7_half = (self.e6 + self.e7) // 2
+        self.e8 = int(round(8 * spe))
+        self.e9 = int(round(9 * spe))
+        self.e10 = int(round(10 * spe))
+        self.e11 = int(num_iterations)
+        self.live = torch.zeros(self.chunk, dtype=torch.float32, device=device)
+        self.ema61 = None
+        self.ema121 = None
+        self.ema61_steps = 0
+        self.ema121_steps = 0
+        self.avg_ep7_full = None
+        self.cnt_ep7_full = 0
+        self.avg_ep7_half = None
+        self.cnt_ep7_half = 0
+        self.avg_ep8_full = None
+        self.cnt_ep8_full = 0
+        self.avg_last_cyc = None
+        self.cnt_last_cyc = 0
+        self.archived = {}
+
+    @torch.no_grad()
+    def _read_live(self):
+        for p, a, b, d in self.pieces:
+            self.live[d:d + (b - a)].copy_(p.data.detach().reshape(-1)[a:b])
+
+    @torch.no_grad()
+    def _archive_cpu(self, name, tensor):
+        self.archived[name] = tensor.detach().to(device="cpu", dtype=torch.float32).clone()
+
+    @torch.no_grad()
+    def update(self, step_1idx):
+        t = int(step_1idx)
+        need_ema61 = (1 <= t <= self.e8)
+        need_ema121 = (1 <= t <= self.e7)
+        need_ep7_full = (self.e6 < t <= self.e7)
+        need_ep7_half = (self.e7_half < t <= self.e7)
+        need_ep8_full = (self.e7 < t <= self.e8)
+        need_last_cyc = (self.e10 < t <= self.e11)
+        need_snap = t in (self.e7, self.e8, self.e9, self.e10, self.e11)
+        if not (need_ema61 or need_ema121 or need_ep7_full or need_ep7_half or need_ep8_full or need_last_cyc or need_snap):
+            return
+        self._read_live()
+        if need_ema61:
+            a61 = 1.0 / 61.0
+            if self.ema61 is None:
+                self.ema61 = self.live * a61
+            else:
+                self.ema61.mul_(1.0 - a61).add_(self.live, alpha=a61)
+            self.ema61_steps += 1
+        if need_ema121:
+            a121 = 1.0 / 121.0
+            if self.ema121 is None:
+                self.ema121 = self.live * a121
+            else:
+                self.ema121.mul_(1.0 - a121).add_(self.live, alpha=a121)
+            self.ema121_steps += 1
+        if need_ep7_full:
+            if self.avg_ep7_full is None:
+                self.avg_ep7_full = self.live.clone()
+            else:
+                self.avg_ep7_full.add_(self.live)
+            self.cnt_ep7_full += 1
+        if need_ep7_half:
+            if self.avg_ep7_half is None:
+                self.avg_ep7_half = self.live.clone()
+            else:
+                self.avg_ep7_half.add_(self.live)
+            self.cnt_ep7_half += 1
+        if need_ep8_full:
+            if self.avg_ep8_full is None:
+                self.avg_ep8_full = self.live.clone()
+            else:
+                self.avg_ep8_full.add_(self.live)
+            self.cnt_ep8_full += 1
+        if need_last_cyc:
+            if self.avg_last_cyc is None:
+                self.avg_last_cyc = self.live.clone()
+            else:
+                self.avg_last_cyc.add_(self.live)
+            self.cnt_last_cyc += 1
+        if t == self.e7:
+            self._archive_cpu("ep7_snap", self.live)
+            if self.avg_ep7_half is not None and self.cnt_ep7_half > 0:
+                self._archive_cpu("avg_ep7_half", self.avg_ep7_half / float(self.cnt_ep7_half))
+                self.avg_ep7_half = None
+            if self.avg_ep7_full is not None and self.cnt_ep7_full > 0:
+                self._archive_cpu("avg_ep7_full", self.avg_ep7_full / float(self.cnt_ep7_full))
+                self.avg_ep7_full = None
+            if self.ema61 is not None and self.ema61_steps > 0:
+                corr = 1.0 / (1.0 - (1.0 - 1.0 / 61.0) ** self.ema61_steps)
+                self._archive_cpu("ema61_ep7", self.ema61 * corr)
+            if self.ema121 is not None and self.ema121_steps > 0:
+                corr = 1.0 / (1.0 - (1.0 - 1.0 / 121.0) ** self.ema121_steps)
+                self._archive_cpu("ema121_ep7", self.ema121 * corr)
+                self.ema121 = None
+        elif t == self.e8:
+            self._archive_cpu("ep8_snap", self.live)
+            if self.avg_ep8_full is not None and self.cnt_ep8_full > 0:
+                self._archive_cpu("avg_ep8_full", self.avg_ep8_full / float(self.cnt_ep8_full))
+                self.avg_ep8_full = None
+            if self.ema61 is not None and self.ema61_steps > 0:
+                corr = 1.0 / (1.0 - (1.0 - 1.0 / 61.0) ** self.ema61_steps)
+                self._archive_cpu("ema61_ep8", self.ema61 * corr)
+                self.ema61 = None
+        elif t == self.e9:
+            self._archive_cpu("ep9_snap", self.live)
+        elif t == self.e10:
+            self._archive_cpu("ep10_snap", self.live)
+        elif t == self.e11:
+            self._archive_cpu("ep11_snap", self.live)
+            if self.avg_last_cyc is not None and self.cnt_last_cyc > 0:
+                self._archive_cpu("avg_last_cycle", self.avg_last_cyc / float(self.cnt_last_cyc))
+                self.avg_last_cyc = None
+
+    @torch.no_grad()
+    def finalize_post_loop(self):
+        self._read_live()
+        self._archive_cpu("ep11_snap", self.live)
+        if "avg_last_cycle" not in self.archived and self.avg_last_cyc is not None and self.cnt_last_cyc > 0:
+            self._archive_cpu("avg_last_cycle", self.avg_last_cyc / float(self.cnt_last_cyc))
+            self.avg_last_cyc = None
+        self.live = None
+        self.ema61 = self.ema121 = self.avg_ep7_full = self.avg_ep7_half = self.avg_ep8_full = self.avg_last_cyc = None
+
+    @torch.no_grad()
+    def load_member(self, name):
+        shard_gpu = self.archived[name].to(device=self.device, dtype=torch.float32)
+        full = torch.empty(self.chunk * self.ws, dtype=torch.float32, device=self.device)
+        if dist.is_initialized():
+            dist.all_gather_into_tensor(full, shard_gpu.contiguous())
+        else:
+            full.copy_(shard_gpu)
+        off = 0
+        for p in self.params:
+            n = p.numel()
+            p.data.copy_(full[off:off + n].view_as(p).to(p.dtype))
+            off += n
+        del shard_gpu, full
+
+_exact12_tracker = None
+if args.trajectory_ensemble and args.traj_mode == "exact12" and not args.eval_logit_avg:
+    _exact12_tracker = Exact12Tracker(orig_model.parameters(), ddp_rank, ddp_world_size, device, num_iterations, args.num_epochs)
+    print0(f"Exact12 tracker initialized: chunk={_exact12_tracker.chunk:,} ({_exact12_tracker.chunk * 4 / 1e9:.2f} GB/buffer), "
+           f"boundaries e6={_exact12_tracker.e6}, e7_half={_exact12_tracker.e7_half}, e7={_exact12_tracker.e7}, "
+           f"e8={_exact12_tracker.e8}, e9={_exact12_tracker.e9}, e10={_exact12_tracker.e10}, e11={_exact12_tracker.e11}")
+
 _traj_n_swa = max(args.swa_last_epochs, 0)
 _traj_end_step = num_iterations
 _traj_ep7_start = int(round(6 * steps_per_epoch))
@@ -1556,6 +1742,9 @@ def _traj_finalize_bf16(sum_list, cnt):
 def _traj_tick(cur_step):
     global _traj_ep7_snap, _traj_ep8_snap, _traj_ep7_avg_sum, _traj_ep7_avg_cnt, _traj_ep7_avg_bf16
     global _traj_ep8_avg_sum, _traj_ep8_avg_cnt, _traj_ep8_avg_bf16
+    if _exact12_tracker is not None:
+        _exact12_tracker.update(cur_step + 1)
+        return
     if not (args.trajectory_ensemble and _swa_start_step >= 0):
         return
     if cur_step == _traj_ep7_end - 1:
@@ -1765,10 +1954,13 @@ while not args.eval_logit_avg and (step < num_iterations if args.align_epochs el
         gc.collect(); gc.freeze(); gc.disable()
 
 # Guarantee final SWA minimum snapshot matches post-loop model exactly
-if args.trajectory_ensemble and not args.eval_logit_avg and _traj_n_swa > 0:
+if args.trajectory_ensemble and not args.eval_logit_avg:
     synchronize()
     if ddp: dist.barrier()
-    _traj_mins[_traj_n_swa - 1] = _traj_clone_owned_bf16()
+    if _exact12_tracker is not None:
+        _exact12_tracker.finalize_post_loop()
+    elif _traj_n_swa > 0:
+        _traj_mins[_traj_n_swa - 1] = _traj_clone_owned_bf16()
 
 # =============================================================================
 # Post-training: evaluate checkpoint averages
@@ -1815,8 +2007,118 @@ if logit_avg_count > 0:
                 print0(f"  ** New best! (logit avg recency weights)")
 
 
+# Post-training: Exact Every-Step FP32-Sharded 12-Member Trajectory Probability Ensemble
+if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is not None:
+    if ddp: dist.barrier()
+    optimizer = None
+    gc.collect(); torch.cuda.empty_cache()
+    EXACT12_SPECS = [
+        ("ep7_snap",       0.0119),
+        ("ep8_snap",       0.0239),
+        ("ep9_snap",       0.2273),
+        ("ep10_snap",      0.2123),
+        ("ep11_snap",      0.2929),
+        ("avg_ep7_half",   0.0214),
+        ("avg_ep7_full",   0.0195),
+        ("ema61_ep7",      0.0129),
+        ("ema121_ep7",     0.0092),
+        ("avg_ep8_full",   0.0376),
+        ("ema61_ep8",      0.0240),
+        ("avg_last_cycle", 0.1071),
+    ]
+    avail_specs = [(n, w) for n, w in EXACT12_SPECS if n in _exact12_tracker.archived]
+    tot_w = sum(w for _, w in avail_specs)
+    member_specs_12 = [(n, w / tot_w) for n, w in avail_specs]
+    n_members = len(member_specs_12)
+    print0(f"\n--- Exact12 Trajectory Ensemble ({n_members} members): " + ", ".join(f"{n}:{w:.4f}" for n, w in member_specs_12) + " ---")
+
+    canon_mask_gpu = None
+    if args.use_canon_mask:
+        try:
+            if os.environ.get("MODDED_NANOGPT_DIR"): sys.path.insert(0, os.environ["MODDED_NANOGPT_DIR"])
+            from track_1_short.canonical_mask import build_canonical_mask
+            vocab_cm = ((vocab_size + 7) // 8) * 8
+            cm_np = build_canonical_mask(vocab_cm) if master_process else None
+            canon_mask_gpu = torch.empty((vocab_cm, vocab_cm // 8), dtype=torch.uint8, device=device)
+            if master_process:
+                canon_mask_gpu.copy_(torch.from_numpy(cm_np))
+            if ddp: dist.broadcast(canon_mask_gpu, src=0)
+        except Exception as e:
+            print0(f"Canonical mask skipped: {e}")
+            canon_mask_gpu = None
+
+    val_batches = []
+    vl = build_val_loader()
+    for _ in range(eval_steps):
+        vx, vy, _ = next(vl)
+        val_batches.append((vx.cpu(), vy.cpu()))
+    del vl
+
+    la_eval_model = torch.compile(orig_model, dynamic=False)
+    la_eval_model.eval()
+    def _reduce_nll_12(log_p_vec):
+        tl = (-log_p_vec).sum().double()
+        tt = torch.tensor(log_p_vec.numel(), dtype=torch.int64, device=device)
+        if ddp:
+            dist.all_reduce(tl, op=dist.ReduceOp.SUM)
+            dist.all_reduce(tt, op=dist.ReduceOp.SUM)
+        return (tl / tt).item()
+
+    log_p_ens = None
+    log_p_ens_cm = None
+    log_p_min3_eq = None
+    log_p_min3_wt = None
+    min3_wt_map = {"ep9_snap": 1.0 / 6.0, "ep10_snap": 2.0 / 6.0, "ep11_snap": 3.0 / 6.0}
+    shifts = torch.arange(8, dtype=torch.uint8, device=device)
+    for mi, (mname, w_m) in enumerate(member_specs_12):
+        synchronize()
+        if ddp: dist.barrier()
+        _exact12_tracker.load_member(mname)
+        synchronize()
+        if ddp: dist.barrier()
+        cur_lp_raw = []
+        cur_lp_cm = []
+        with torch.no_grad(), autocast_ctx:
+            for vx_c, vy_c in val_batches:
+                vx = vx_c.to(device)
+                vy = vy_c.to(device)
+                logits = la_eval_model(vx)
+                lp = -F.cross_entropy(logits.view(-1, logits.size(-1)), vy.view(-1), ignore_index=-1, reduction="none")
+                cur_lp_raw.append(lp)
+                if canon_mask_gpu is not None:
+                    vxf = vx.view(-1)
+                    cm_row = canon_mask_gpu[vxf]
+                    dropped = (cm_row[:, :, None] >> shifts & 1).view(vxf.size(0), -1)[:, :vocab_size].bool()
+                    logits_cm = logits.view(-1, vocab_size).masked_fill(dropped, -60.0)
+                    lp_cm = -F.cross_entropy(logits_cm, vy.view(-1), ignore_index=-1, reduction="none")
+                    cur_lp_cm.append(lp_cm + math.log(w_m))
+        cat_lp_raw = torch.cat(cur_lp_raw)
+        m_loss = _reduce_nll_12(cat_lp_raw)
+        print0(f"  member [{mi+1:02d}/{n_members:02d}] {mname:15s} (w={w_m:.4f}) | Val Loss: {m_loss:.6f}")
+        cat_lp = cat_lp_raw + math.log(w_m)
+        log_p_ens = cat_lp if log_p_ens is None else torch.logaddexp(log_p_ens, cat_lp)
+        if mname in min3_wt_map:
+            lp_eq = cat_lp_raw + math.log(1.0 / 3.0)
+            lp_wt = cat_lp_raw + math.log(min3_wt_map[mname])
+            log_p_min3_eq = lp_eq if log_p_min3_eq is None else torch.logaddexp(log_p_min3_eq, lp_eq)
+            log_p_min3_wt = lp_wt if log_p_min3_wt is None else torch.logaddexp(log_p_min3_wt, lp_wt)
+        if canon_mask_gpu is not None:
+            cat_lp_cm = torch.cat(cur_lp_cm)
+            log_p_ens_cm = cat_lp_cm if log_p_ens_cm is None else torch.logaddexp(log_p_ens_cm, cat_lp_cm)
+
+    if log_p_min3_eq is not None:
+        print0(f"Min-3 Prob-Avg (equal, WR #21 protocol): {_reduce_nll_12(log_p_min3_eq):.6f}")
+        print0(f"Min-3 Prob-Avg (recency, WR #21 protocol): {_reduce_nll_12(log_p_min3_wt):.6f}")
+    ens_loss = _reduce_nll_12(log_p_ens)
+    print0(f"Trajectory-{n_members} Ensemble Val Loss (unmasked): {ens_loss:.6f}")
+    if ens_loss < min_val_loss:
+        min_val_loss = ens_loss
+    if log_p_ens_cm is not None:
+        ens_cm_loss = _reduce_nll_12(log_p_ens_cm)
+        print0(f"Trajectory-{n_members} Ensemble Val Loss (+CanonMask): {ens_cm_loss:.6f}")
+
 # Post-training: Diversity-Preserving 14-Member Trajectory Probability Ensemble (5 epoch ckpts + 9 diverse averages)
-if args.trajectory_ensemble and not args.eval_logit_avg:
+if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is None:
     if ddp: dist.barrier()
     raw_members = []
     if _traj_ep7_snap is not None:
