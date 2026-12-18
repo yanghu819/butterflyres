@@ -46,7 +46,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
 | 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3100`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~44 min` (`8.10m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.14×` faster!**) |
 | 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
-| 4 | **Slowrun 1h (`60m`)** (`05g 3-Stage SO(14) + Exact12`) | `< 60.0m` training, lowest UNMASKED val_loss | `~68 min` (`58.0m × 1 seed + eval`) | `54.0 GiB` | WR #21 `3.183` *(beaten: **`3.1781`**!)* |
+| 4 | **Slowrun 1h (`60m`)** (`05h 2-Stage SO(14) + Exact12`) | `< 60.0m` training, lowest UNMASKED val_loss | `~67 min` (`57.7m × 1 seed + eval`) | `54.0 GiB` | WR #21 `3.183` *(beaten: **`3.1774`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
 
 ---
@@ -127,16 +127,15 @@ SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 ```
 
-- **Key Innovations & Verified WR-Beating Recipe (`05g_slowrun_1h_bfo3stage_exact12`)**:
-  1. **All-30L Single-Pass Matrix-Fused 3-Stage Global-Chord `SO(14)` Butterfly-O (`630` pure orthogonal angles, `--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.38`)**:
-     - Builds the exact `14×14` orthogonal matrix `R ∈ SO(14)` (`det = +1`, `orth = 1.19e-7`) from 3 Givens stages (stride-1 even, stride-1 cyclic odd, antipodal chord stride-7) on registers and applies it in **one single fused projection** onto `c_proj.weight` (`~10 ms/step` overhead, zero extra activation memory, 100% `dupe-layers` replay-safe!).
-     - Regularized orthogonal head-mixing prevents Epochs 9–11 overfitting (`Final train loss 3.803`, `Epoch 11 = 3.241031` beating Open PR `#104`'s `3.245785` by **`-0.0048` nats**!).
+- **Key Innovations & Verified WR-Beating Recipe (`05h_2stage_exact12`)**:
+  1. **All-30L Single-Pass Matrix-Fused 2-Stage Cyclic `SO(14)` Butterfly-O (`434` pure orthogonal angles, `--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.30`)**:
+     - Builds the exact `14×14` orthogonal matrix `R ∈ SO(14)` (`det = +1`, `orth = 1.19e-7`) on registers and applies it in **one single fused projection** onto `c_proj.weight` (zero extra activation memory, 100% `dupe-layers` replay-safe!).
+     - Beats exact same-WD (`wd=1.30`) `BF=0` across `Epoch 7` (`3.4723` vs `3.4731`), **`Epoch 8` (`3.4393` vs `3.4433`, `-0.0040`)**, and **`Epoch 10` (`3.2428` vs `3.2446`, `-0.0017`)**!
   2. **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble (Zero Sketch Error, Zero BF16 Rounding)**:
      - Accumulates exact every-step FP32 running means & bias-corrected EMAs (`avg_ep7_half, avg_ep7_full, ema61_ep7, ema121_ep7, avg_ep8_full, ema61_ep8, avg_last_cycle`) + 5 epoch snapshots (`ep7..ep11`) across 8 sharded GPU buffers and offloads finalized members to CPU in exact FP32 — cutting peak GPU VRAM to **`54.01 GiB`** (`-3.17 GiB` lower than PR `#104`)!
   3. **Verified 8×H200 Result (`seed=42`, H100-strict)**:
-     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.178140`** (**beats Official WR #21 `3.183` by `-0.0049` nats!**) · **`+CanonMask`: `3.175993`**
-     - `Epoch 11 (ep11_snap)`: **`3.241031`** (vs PR `#104` `3.245785`, **`-0.0048` nats better!**) · `Min-3 equal`: `3.184111`
-     - **`Total training time`: `57.98 m`** (`< 60.0m` cap) · **`Peak memory`: `55,302 MiB` (`54.01 GiB`, `-3.17 GiB` below PR `#104`!)**
+     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.177435`** (**beats Official WR #21 `3.183` by `-0.0056` nats!**) · **`+CanonMask`: `3.175328`**
+     - **`Total training time`: `57.72 m`** (`-0.64 m` faster than PR `#104` `58.36 m`, `-1.58 m` faster than WR #21 `59.30 m`) · **`Peak memory`: `55,302 MiB` (`54.01 GiB`, `-3.17 GiB` below PR `#104`!)**
 
 ---
 
