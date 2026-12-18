@@ -61,25 +61,26 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 
 - Code & H100 script: [`slowrun/tiny/train_butterfly_sota.py`](slowrun/tiny/train_butterfly_sota.py) · [`slowrun/tiny/run_h100_tiny.sh`](slowrun/tiny/run_h100_tiny.sh).
 
-### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **WR #21 Beaten (`05f`, `3.1798` in `57.31m`)**
+### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **WR #21 Beaten by `-0.0049` (`05g`, `3.1781` in `57.98m`, `54.0 GiB`)**
 
-- **Champion (`05f_slowrun_1h_bfo_wd138_clean_s42`)**: **All-30L Weight-Fused 2-Stage Cyclic `SO(14)` Butterfly-O** (`434` pure orthogonal angles, `--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.38`, completing IHA's `Q/K/V -> Q/K/V/O` quartet at `~1.5 ms/step`) + Async `ThreadPoolExecutor(1)` DataLoader Prefetch + Aligned `2,075`-step 11-epoch schedule + FP32-preserved scalar/angle snapshot + Barrier-Synced 14-Member GPU-Sharded Trajectory Ensemble.
+- **Champion (`05g_slowrun_1h_bfo3stage_exact12_s42`)**: **All-30L Matrix-Fused 3-Stage Global-Chord `SO(14)` Butterfly-O** (`630` pure orthogonal angles, `--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.38`, single-pass `14×14` register fusion cutting `bf_o` step overhead to `~10 ms/step`) + Async `ThreadPoolExecutor(1)` DataLoader Prefetch + Aligned `2,075`-step 11-epoch schedule + **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble** (zero sketch approximation error, zero BF16 rounding, CPU-archived shards cutting peak GPU VRAM to **`54.01 GiB`**!).
 
-| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | `Epoch 11` (`min_c3`) ↓ | `minima_swa_dec` ↓ | `Train Time` ↓ | Peak VRAM |
+| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | `Epoch 11` (`min_c3`) ↓ | `Min-3 equal` ↓ | `Train Time` ↓ | Peak VRAM |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Official **WR #21** *(H100)* | `s42` | `3.183` | — | — | — | `59.30 m` | `< 80 GiB` |
-| Open **PR #104** *(H100)* | `s42` | `3.1767` *(reported)* | — | `3.245785` | — | `58.36 m` | `58.55 GiB` |
+| Official **WR #21** *(H100)* | `s42` | `3.183` | — | — | `3.183` | `59.30 m` | `< 80 GiB` |
+| Open **PR #104** *(H100)* | `s42` | `3.1767` *(reported)* | — | `3.245785` | — | `58.36 m` | `57.18 GiB` (`58,554 MiB`) |
 | `05b` *(104K zero-WD dynamic MLPs, overfits Ep9–11)* | `s42` | `3.190354` | `3.188266` | `3.2816` | — | `58.04 m` | `64.28 GiB` |
 | `05c` *(786 static `SO(14)+SO(2)`, step-1135 replay shock)* | `s42` | `3.191997` | `3.189951` | `3.2554` | — | `58.99 m` | `59.96 GiB` |
-| `05d` *(replay-safe `SO(14)+SO(2)`, `bf_wd=0`)* | `s42` | `3.186812` | `3.184699` | `3.2484` | `3.2192` | `57.42 m` | `58.61 GiB` |
-| `05e` *(paired `BF=0, wd=1.30`, same-HW 14-mem)* | `s42` | `3.179730` | `3.177632` | `3.245118` *(overfits Ep11)* | `3.213538` | `56.65 m` | `57.47 GiB` |
-| **`05f` All-30L `SO(14)` Butterfly-O (`bf_wd=0.5, wd=1.38`, ours)** | **`s42`** | **`3.179781`** *(beats WR #21!)* | **`3.177632`** | **`3.240745`** *(`-0.0044` vs `05e`, `-0.0050` vs PR `#104`!)* | **`3.210321`** *(`-0.0032` vs `05e`)* | **`57.31 m`** *(`-1.05m` vs PR `#104`)* | **`58.13 GiB`** *(`-419 MiB`)* |
+| `05d` *(replay-safe `SO(14)+SO(2)`, `bf_wd=0`)* | `s42` | `3.186812` | `3.184699` | `3.2484` | — | `57.42 m` | `58.61 GiB` |
+| `05e` *(paired `BF=0, wd=1.30`, same-HW 14-mem)* | `s42` | `3.179730` | `3.177632` | `3.245118` *(overfits Ep11)* | `3.184347` | `56.65 m` | `56.13 GiB` |
+| `05f` *(2-stage `SO(14)` Butterfly-O, `wd=1.38`, 14-mem)* | `s42` | `3.179781` | `3.177632` | **`3.240745`** *(`-0.0044` vs `05e`)* | **`3.183627`** | `57.31 m` | `56.77 GiB` |
+| **`05g` 3-Stage `SO(14)` Butterfly-O + `Exact12` (ours)** | **`s42`** | **`3.178140`** *(`-0.0049` vs WR #21!)* | **`3.175993`** | **`3.241031`** *(`-0.0048` vs PR `#104`)* | `3.184111` | **`57.98 m`** | **`54.01 GiB`** (`55,302 MiB`) |
 
 - **Scientific Progression & Paired `BF=0` Comparison**:
-  1. `05b -> 05c`: Replacing `104K` zero-WD dynamic MLPs with pure orthogonal angles cured late-epoch overfitting (`Final train loss 3.545 -> 3.781`).
-  2. `05c -> 05d`: Guarding `dupe-layers` replay passes with `is_replay=True` eliminated the **`+0.6835` nats step-1135 shock** (`5.238 -> 4.618`, `-0.0052` nats final gain).
-  3. `05e (BF=0, wd=1.30)` vs `05f (SO(14) Butterfly-O, wd=1.38)`: `05f` decisively beats paired `05e` on **every late-stage metric** — `Epoch 11` (`3.240745` vs `3.245118`, **`-0.00438`**), `minima_swa_dec` (`3.210321` vs `3.213538`, **`-0.00322`**), `cyc_avg_c3` (`3.231066` vs `3.233723`, **`-0.00266`**), `Min-3 equal` (`3.183627` vs `3.184347`, **`-0.00072`**), and `Min-3 recency` (`3.186430` vs `3.187898`, **`-0.00147`**). Because `wd=1.38` slightly slowed Epochs 7–8 (`3.479 / 3.448` vs `3.473 / 3.443`), `Trajectory-14` tied (`3.179781` vs `3.179730`) — motivating `05g/05h/05i` (3-stage global-chord `SO(14)` Butterfly-O + `Exact12` + split-phase SWA WD targeting **`< 3.175` UNMASKED**).
-- Paired `BF=0` same-HW control (`05e_bf0_ctrl`) and next-gen `05g` (PR-#104-superset sketched trajectory windows + 3-stage `SO(14)` Butterfly-O targeting `< 3.175` UNMASKED) are running on `8×H200`.
+  1. `05b -> 05c -> 05d`: Pure orthogonal static angles cured late-epoch overfitting (`Final train loss 3.545 -> 3.781`); `is_replay=True` eliminated the `+0.6835` nats step-1135 `dupe-layers` shock (`3.1920 -> 3.1868`).
+  2. `05e (BF=0, wd=1.30)` vs `05f (2-stage SO(14) Butterfly-O, wd=1.38)`: `05f` beat paired `BF=0` on **every late-stage metric** — `Epoch 11` (`3.240745` vs `3.245118`, **`-0.00438`**), `minima_swa_dec` (`3.210321` vs `3.213538`, **`-0.00322`**), `cyc_avg_c3` (`3.231066` vs `3.233723`, **`-0.00266`**), `Min-3 equal` (`3.183627` vs `3.184347`, **`-0.00072`**), and `Min-3 recency` (`3.186430` vs `3.187898`, **`-0.00147`**).
+  3. `05f -> 05g`: Upgrading to **single-pass matrix-fused 3-stage `SO(14)` Butterfly-O + `Exact12` every-step FP32 CPU-archived ensemble** dropped UNMASKED val loss by another **`-0.00164` nats** to **`3.178140`** (`+CanonMask 3.175993`) while cutting peak GPU VRAM by **`-2.76 GiB`** down to **`54.01 GiB`** (`-3.17 GiB` below PR `#104`)!
+- Split-phase SWA-WD follow-ups (`05h`: `wd=1.30` + 2-stage `SO(14)` + `Exact12`; `05i`: `wd=1.30` + `--swa-wd-high 1.65` + 2-stage `SO(14)` + `Exact12`, combining strong `wd=1.30` Ep 7–8 with strong Ep 9–11 Butterfly-O regularization targeting **`< 3.176` UNMASKED**) are queued on `8×H200`.
 - Code & H100 script: [`slowrun/train_butterfly_sota_1h.py`](slowrun/train_butterfly_sota_1h.py) · [`slowrun/run_h100_1h.sh`](slowrun/run_h100_1h.sh).
 
 ---
