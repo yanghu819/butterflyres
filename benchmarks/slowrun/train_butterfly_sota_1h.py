@@ -1515,6 +1515,7 @@ _traj_all_params = list(orig_model.parameters())
 _traj_my_idx = [i for i in range(len(_traj_all_params)) if (i % ddp_world_size) == ddp_rank]
 _traj_my_params = [_traj_all_params[i] for i in _traj_my_idx]
 _traj_ep7_snap = None
+_traj_ep8_snap = None
 _traj_ep7_avg_sum = []
 _traj_ep7_avg_cnt = 0
 _traj_ep7_avg_bf16 = None
@@ -1529,17 +1530,14 @@ _traj_cycle_bf16 = {}
 _traj_trough_sums = {}
 _traj_trough_cnts = {c: 0 for c in range(_traj_n_swa)}
 _traj_trough_bf16 = {}
-_traj_late_windows = (900, 500, 200, 80)
+_traj_late_windows = (500,)
 _traj_late_sums = {}
 _traj_late_cnts = {w: 0 for w in _traj_late_windows}
-_traj_ema30 = []
-_traj_ema30_cnt = 0
-_traj_ema30_beta = 0.5 ** (1.0 / 30.0)
 _traj_avg_every = 8
 
 @torch.no_grad()
 def _traj_clone_owned_bf16():
-    return [p.data.detach().to(dtype=torch.bfloat16).clone() for p in _traj_my_params]
+    return [p.data.detach().to(dtype=(torch.float32 if p.numel() < 4096 else torch.bfloat16)).clone() for p in _traj_my_params]
 
 @torch.no_grad()
 def _traj_accum_gpu(sum_list):
@@ -1552,28 +1550,22 @@ def _traj_accum_gpu(sum_list):
 @torch.no_grad()
 def _traj_finalize_bf16(sum_list, cnt):
     inv = 1.0 / float(cnt)
-    return [(t * inv).to(dtype=torch.bfloat16) for t in sum_list]
+    return [(t * inv).to(dtype=(torch.float32 if t.numel() < 4096 else torch.bfloat16)) for t in sum_list]
 
 @torch.no_grad()
 def _traj_tick(cur_step):
-    global _traj_ep7_snap, _traj_ep7_avg_sum, _traj_ep7_avg_cnt, _traj_ep7_avg_bf16
+    global _traj_ep7_snap, _traj_ep8_snap, _traj_ep7_avg_sum, _traj_ep7_avg_cnt, _traj_ep7_avg_bf16
     global _traj_ep8_avg_sum, _traj_ep8_avg_cnt, _traj_ep8_avg_bf16
-    global _traj_ema30, _traj_ema30_cnt
     if not (args.trajectory_ensemble and _swa_start_step >= 0):
         return
-    if cur_step == _traj_ep7_end:
+    if cur_step == _traj_ep7_end - 1:
         _traj_ep7_snap = _traj_clone_owned_bf16()
-    if cur_step >= _traj_end_step - 300:
-        if not _traj_ema30:
-            _traj_ema30 = [p.data.detach().float().clone() for p in _traj_my_params]
-        else:
-            for e, p in zip(_traj_ema30, _traj_my_params):
-                e.lerp_(p.data.float(), 1.0 - _traj_ema30_beta)
-        _traj_ema30_cnt += 1
+    if cur_step == _traj_ep8_end - 1:
+        _traj_ep8_snap = _traj_clone_owned_bf16()
     need_peak = cur_step in _traj_peak_steps
     need_min = cur_step in _traj_min_steps
     in_swa = cur_step >= int(round(_swa_start_step))
-    need_avg = (cur_step % _traj_avg_every == 0 or cur_step >= _traj_end_step - 2) and (cur_step >= min(_traj_ep7_start, max(0, _traj_end_step - 900)) or in_swa)
+    need_avg = (cur_step % _traj_avg_every == 0 or cur_step >= _traj_end_step - 2) and (cur_step >= min(_traj_ep7_start, max(0, _traj_end_step - 500)) or in_swa)
     if not (need_peak or need_min or need_avg):
         return
     if need_peak:
@@ -1772,6 +1764,12 @@ while not args.eval_logit_avg and (step < num_iterations if args.align_epochs el
     if step == 1:
         gc.collect(); gc.freeze(); gc.disable()
 
+# Guarantee final SWA minimum snapshot matches post-loop model exactly
+if args.trajectory_ensemble and not args.eval_logit_avg and _traj_n_swa > 0:
+    synchronize()
+    if ddp: dist.barrier()
+    _traj_mins[_traj_n_swa - 1] = _traj_clone_owned_bf16()
+
 # =============================================================================
 # Post-training: evaluate checkpoint averages
 # =============================================================================
@@ -1817,34 +1815,38 @@ if logit_avg_count > 0:
                 print0(f"  ** New best! (logit avg recency weights)")
 
 
-# Post-training: Diversity-Preserving 12-Member Trajectory Probability Ensemble (GPU-sharded, exact Slowrun unmasked metric + optional CanonMask)
+# Post-training: Diversity-Preserving 14-Member Trajectory Probability Ensemble (5 epoch ckpts + 9 diverse averages)
 if args.trajectory_ensemble and not args.eval_logit_avg:
     if ddp: dist.barrier()
     raw_members = []
+    if _traj_ep7_snap is not None:
+        raw_members.append(("ep7_snap", 1.5, _traj_ep7_snap))
+    if _traj_ep8_snap is not None:
+        raw_members.append(("ep8_snap", 3.5, _traj_ep8_snap))
     if _traj_ep7_avg_bf16 is not None:
-        raw_members.append(("ep7_avg", 1.5, _traj_ep7_avg_bf16))
+        raw_members.append(("ep7_avg", 2.5, _traj_ep7_avg_bf16))
     elif _traj_ep7_avg_sum and _traj_ep7_avg_cnt > 0:
-        raw_members.append(("ep7_avg", 1.5, _traj_finalize_bf16(_traj_ep7_avg_sum, _traj_ep7_avg_cnt)))
+        raw_members.append(("ep7_avg", 2.5, _traj_finalize_bf16(_traj_ep7_avg_sum, _traj_ep7_avg_cnt)))
     if _traj_ep8_avg_bf16 is not None:
-        raw_members.append(("ep8_avg", 3.0, _traj_ep8_avg_bf16))
+        raw_members.append(("ep8_avg", 5.0, _traj_ep8_avg_bf16))
     elif _traj_ep8_avg_sum and _traj_ep8_avg_cnt > 0:
-        raw_members.append(("ep8_avg", 3.0, _traj_finalize_bf16(_traj_ep8_avg_sum, _traj_ep8_avg_cnt)))
-    peak_slots = {1: 2.5, 2: 3.0, 3: 2.5}
+        raw_members.append(("ep8_avg", 5.0, _traj_finalize_bf16(_traj_ep8_avg_sum, _traj_ep8_avg_cnt)))
+    peak_slots = {1: 4.0, 2: 5.0, 3: 4.0}
     for c in range(1, _traj_n_swa):
         if c in _traj_peaks:
-            raw_members.append((f"peak_c{c+1}", peak_slots.get(c, 2.5), _traj_peaks[c]))
-    min_slots = [7.0, 7.5, 8.0, 8.0, 8.0]
+            raw_members.append((f"peak_c{c+1}", peak_slots.get(c, 4.0), _traj_peaks[c]))
+    min_slots = [14.0, 16.0, 17.0, 17.0, 17.0]
     for c in range(_traj_n_swa):
         if c in _traj_mins:
             raw_members.append((f"min_c{c+1}", min_slots[min(c, len(min_slots) - 1)], _traj_mins[c]))
     for c in range(_traj_n_swa):
-        w_cyc = 4.0 if c == _traj_n_swa - 1 else (3.0 if c == _traj_n_swa - 2 else 2.0)
+        w_cyc = 8.5 if c == _traj_n_swa - 1 else (6.0 if c == _traj_n_swa - 2 else 4.0)
         if c in _traj_cycle_bf16:
             raw_members.append((f"cyc_avg_c{c+1}", w_cyc, _traj_cycle_bf16[c]))
         elif c in _traj_cycle_sums and _traj_cycle_cnts[c] > 0:
             raw_members.append((f"cyc_avg_c{c+1}", w_cyc, _traj_finalize_bf16(_traj_cycle_sums[c], _traj_cycle_cnts[c])))
     if 500 in _traj_late_sums and _traj_late_cnts[500] > 0:
-        raw_members.append(("late_500", 4.0, _traj_finalize_bf16(_traj_late_sums[500], _traj_late_cnts[500])))
+        raw_members.append(("late_500", 6.5, _traj_finalize_bf16(_traj_late_sums[500], _traj_late_cnts[500])))
     if len(_traj_mins) >= 2:
         min_keys = sorted(_traj_mins.keys())
         rw = list(range(1, len(min_keys) + 1))
@@ -1856,8 +1858,8 @@ if args.trajectory_ensemble and not args.eval_logit_avg:
             if avg.ndim >= 2 and avg.numel() >= 4096:
                 nr, na = ref_t.float().norm(), avg.norm()
                 avg = avg * (nr / na) if na > 0 else avg
-            m_swa_dec.append(avg.to(dtype=torch.bfloat16))
-        raw_members.append(("minima_swa_dec", 4.5, m_swa_dec))
+            m_swa_dec.append(avg.to(dtype=(torch.float32 if avg.numel() < 4096 else torch.bfloat16)))
+        raw_members.append(("minima_swa_dec", 6.5, m_swa_dec))
 
     if len(raw_members) >= 2:
         tot_slots = sum(s for _, s, _ in raw_members)
@@ -1905,12 +1907,16 @@ if args.trajectory_ensemble and not args.eval_logit_avg:
         min_wt_map = {f"min_c{c+1}": (c + 1.0) / sum(range(1, _traj_n_swa + 1)) for c in range(_traj_n_swa)} if _traj_n_swa > 0 else {}
         shifts = torch.arange(8, dtype=torch.uint8, device=device)
         for mi, (mname, w_m, sh_list) in enumerate(member_specs):
+            synchronize()
+            if ddp: dist.barrier()
             with torch.no_grad():
                 for p, val in zip(_traj_my_params, sh_list):
                     p.data.copy_(val.to(p.device, p.dtype))
                 if ddp:
                     for idx_p, p in enumerate(_traj_all_params):
                         dist.broadcast(p.data, src=(idx_p % ddp_world_size))
+            synchronize()
+            if ddp: dist.barrier()
             cur_lp_raw = []
             cur_lp_cm = []
             with torch.no_grad(), autocast_ctx:

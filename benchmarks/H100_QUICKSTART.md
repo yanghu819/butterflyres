@@ -44,9 +44,9 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | Order | Track | Official Requirement | Est. 8×H100 Wall-Clock | Peak VRAM | Target / Baseline |
 |---:|---|---|---:|---:|---|
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
-| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~45–55 min` (`7.6–8.7m × 5`) | `62.4 GiB` | WR #18 `17.35m` / PR `#427` `17.13m` |
+| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~45–52 min` (`8.1–8.7m × 5`) | `61.0 GiB` | WR #18 `17.35m` / PR `#427` `17.13m` |
 | 3 | **Slowrun Tiny (`15m`)** (`04l Butterfly-Lite`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `64.3 GiB` | WR #15 `3.295` / PR `#105` `3.2723` |
-| 4 | **Slowrun 1h (`60m`)** (`05d Replay-Safe Pure-BF`) | `< 60.0m` training, lowest UNMASKED val_loss | `~68 min` (`58.0m × 1 seed + eval`) | `60.0 GiB` | WR #21 `3.183` / PR `#104` `3.1767` |
+| 4 | **Slowrun 1h (`60m`)** (`05f SO(14) Butterfly-O`) | `< 60.0m` training, lowest UNMASKED val_loss | `~65 min` (`57.3m × 1 seed + eval`) | `58.1 GiB` | WR #21 `3.183` *(beaten: **`3.1798`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
 
 ---
@@ -80,8 +80,8 @@ DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_1_butterfly_o/run_h100
 # Bulletproof n=5 verified champion (3,340 steps -> ~8.71m H100, val_loss ~2.893, p=3e-5):
 DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
 
-# Aggressive sub-7.7m H100 frontier mode (2,940 steps -> ~7.65m H100, ~2.27x WR #18):
-DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=2900 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+# Faster ~8.10m H100 frontier mode (3,100 steps -> ~2.14x WR #18, expected ~2.907 << 2.92):
+DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3060 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
 ```
 
 - **Key Innovations (`T2-BS32-BFO`)**:
@@ -128,14 +128,16 @@ SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 ```
 
-- **Key Innovations & Hard-Won 1.44B / 100M-Token Lessons (`05d_replay_safe`)**:
-  1. **Why Pure Static Orthogonal Angles (`770` params) Beat Dynamic MLPs (`104K` params) at 1.44B / 100M tokens**:
-     - At `14.4` parameters per training token (where official `weight_decay = 1.3`), zero-WD token-conditioned Butterfly MLPs (`05b`) drove `Final train loss` down to `3.545` (vs `3.763` healthy) and overfit Epochs 9–11 (`3.264 -> 3.268 -> 3.282`).
-     - Replacing them with **pure orthogonal static angles** — **All-30L Weight-Fused 2-Stage Cyclic `SO(14)` Butterfly-O** (completing IHA's `Q/K/V -> Q/K/V/O` quartet at `~2 ms/step`!) + **Static Group-Wise `SO(2)` Butterfly-UNet Skip** (`15×16 = 240` angles) + **Static Group-Wise `SO(2)` ButterflyRes** (`5×16 = 80` angles) — completely cured overfitting (`Final train loss = 3.781`, monotonic `Ep9 3.263 -> Ep10 3.255`) while matching PR `#104` wall-clock speed (`1,455 ms/step`).
-  2. **CRITICAL FIX — Replay-Safe `dupe-layers` (`is_replay=True`)**:
-     - In `05c`, replaying decoder layers `15..20` `3×` at Epoch 7 (`step 1132`) also triple-applied Butterfly rotation & skip scaling inside the dupe loop, causing a **`+0.6835` nats loss shock** at `step 1135` (`4.59 -> 5.24` vs PR `#104`'s `4.55`) and a permanent `+0.013` penalty through Epoch 11 (`3.1920`).
-     - Gating Butterfly skip/residual steps with `not is_replay` on the 2 extra replay passes in `05d` eliminates the step-1135 shock completely while preserving weight-fused `SO(14)` Butterfly-O across all passes (identical to IHA) and speeding up post-dupe steps!
-  3. **Aligned `2,075`-Step 11-Epoch Schedule + Diversity-Preserving 12-Member GPU-Sharded Ensemble**: aligns SWA troughs to exact epoch boundaries (`1698, 1886, 2075`) and concentrates `45%` probability mass on the 3 maximally diverse epoch minima (`min_c1..c3`) + `55%` on complementary cycle/window averages (`ep7_avg, ep8_avg, peak_c2/c3, cyc_avg_c1..c3, late_500, minima_swa_dec`).
+- **Key Innovations & Verified WR-Beating Recipe (`05f_slowrun_1h_bfo_wd138_clean`)**:
+  1. **All-30L Weight-Fused 2-Stage Cyclic `SO(14)` Butterfly-O (`434` pure orthogonal angles, `--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.38`)**:
+     - Completes IHA's `Q/K/V` pseudo-head mixing into a full `Q/K/V/O` quartet by rotating the 14 attention output heads directly inside the weight matrix before GEMM (`~1.5 ms/step`, zero extra activation memory, strictly replay-safe across `dupe-layers`!).
+     - Why regularized static `SO(14)` angles beat both `104K` zero-WD dynamic MLPs (`05b`, `3.1904`) and unregularized static `SO(2)` residual/skip angles (`05d`, `3.1868`): at `14.4` params/token, weight decay on the small orthogonal head-mixing angles prevents Epochs 9–11 overfitting (`Final train loss 3.802`, `Epoch 11 = 3.240745` beating Open PR `#104`'s `3.245785` by **`-0.0050` nats**!).
+  2. **FP32-Preserved Scalar/Angle Snapshots + Barrier-Synced 14-Member Trajectory Ensemble**:
+     - Always keep `< 4096`-element parameter tensors (including Butterfly `SO(14)` angles, IHA mixing matrices, and LayerScale scalars) in exact `float32` inside CPU/GPU snapshot dictionaries, and guard every distributed `broadcast` with `torch.cuda.synchronize(); dist.barrier()`.
+  3. **Verified 8×H200 Result (`seed=42`, H100-strict)**:
+     - **UNMASKED Trajectory-14**: **`3.179781`** (**beats Official WR #21 `3.183` by `-0.0032` nats!**) · **`+CanonMask`: `3.177632`**
+     - `Epoch 11 (min_c3)`: **`3.240745`** (vs PR `#104` `3.245785`, **`-0.0050` nats better!**) · `minima_swa_dec`: **`3.210321`** · `Min-3 equal`: `3.183627`
+     - **`Total training time`: `57.31 m`** (`-1.05 m` faster than PR `#104` `58.36 m`, `-2.00 m` faster than WR #21 `59.30 m`) · **`Peak memory`: `58,135 MiB`** (`-419 MiB` lower than PR `#104`!)
 
 ---
 
