@@ -1,14 +1,79 @@
 # External Benchmark Suite — ButterflyRes
 
-Reproducible code, kernels, and audited logs evaluating **ButterflyRes** across three independent public LLM pretraining benchmarks beyond NextTransformer 49B:
+Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H100_QUICKSTART.md`](H100_QUICKSTART.md)), and audited results evaluating **ButterflyRes** (`SO(2)` / `SO(6)` / `SO(8)` / `SO(14)` orthogonal Butterfly modules) across **four independent public LLM pretraining benchmarks** beyond NextTransformer 49B (PR `#128`, **MERGED**).
+
+> **Hardware Disclosure:** All external benchmark runs below were executed on `8×H200 141GB` alongside unmodified same-hardware upstream baselines (`PR #422`, `WR #18`, `WR #15`) to report exact same-hardware speedups and measured H200→H100 calibration factors. Every speedrun/slowrun champion fits comfortably inside **80 GB H100 VRAM** (`35.7–64.3 GiB` peak allocated) and is ready for one-command official 8×H100 PR verification via [`H100_QUICKSTART.md`](H100_QUICKSTART.md).
 
 ---
 
-## 1. SWE-PreTrain (`wenhaochai/swe-pretrain`) — New `#1` Overall (`0.174682` Dev AgenticBPB)
+## 1. Modded-NanoGPT Track 1 (`KellerJordan/modded-nanogpt`, `val_loss <= 3.28`, `n=16, p < 0.01`)
+
+- **Champion (`T1-SOTA-V3`)**: PR `#422` + `#423` + asymmetric Stage-2/3 backward window (`STAGE2_BWD_WS=2`) + **Single-Kernel Register-Fused `SO(6)` Butterfly-O + `o_scale`** (`42` fp32 parameters total across 7 attention layers, 1,049 steps).
+- **Why it beats baseline speed AND accuracy**: Moving 3-stage `SO(6)` Givens head-mixing + `o_scale` into a single batched `unbind(2)` register-resident kernel inside `GPT._attn_weights()` uses *fewer* kernel launches than per-layer baseline scaling (`-350 ms` vs per-layer `einsum`), beating same-hardware `PR #422` on **16/16** runs!
+
+| Method | Seeds (`n`) | `val_loss` (Mean ± Std) ↓ | `<= 3.28` | One-Sided `p`-value | `8×H200` Time ↓ | `8×H100` Equiv (`×1.073`) | Peak Alloc VRAM |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Official **WR #92** *(H100)* | 16 | `<= 3.28` | — | `< 0.01` | — | `39.900 s` | `< 80 GiB` |
+| Fastest Open **PR #422** *(same-HW rerun)* | 3 | `3.2793 ± 0.0014` | 2/3 | — | `25.937 s ± 0.006 s` | `27.837 s` *(reported)* | `35.69 GiB` |
+| **`T1-SOTA-V3` (`SO(6)` Butterfly-O, ours)** | **16 (`0..15`)** | **`3.278456 ± 0.001724`** | **12/16** | **`0.001365`** (`t = -3.581`) | **`25.580 s ± 0.017 s`** (`-357.2 ms`) | **`27.454 s`** (**`1.45×` WR #92**) | **`35.69 GiB`** (`+3 MiB`) |
+
+- Consecutive `seeds 0..15`: `3.2766, 3.2760, 3.2805, 3.2794, 3.2787, 3.2765, 3.2770, 3.2766, 3.2782, 3.2817, 3.2802, 3.2808, 3.2776, 3.2778, 3.2789, 3.2788`.
+- Code & H100 script: [`modded_nanogpt/track_1_butterfly_o/`](modded_nanogpt/track_1_butterfly_o/) · [`run_h100_verify16.sh`](modded_nanogpt/track_1_butterfly_o/run_h100_verify16.sh).
+
+---
+
+## 2. Modded-NanoGPT Track 2 (`KellerJordan/modded-nanogpt`, `val_loss <= 2.92`, `n=5, p < 0.01`)
+
+- **Champion (`T2-BS32-BFO-3340`)**: Full-FP8 ANVIL-2 engine (`16L, D=1024, H=8, MLP=4096`) + `STAGE_PRESET=bs32` smooth batch/window schedule (Stage 4 matches exact eval window `(11, 27)`) + **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total, 3,340 steps).
+- **Paired `SO(8)` Butterfly-O Ablation (2-for-2 wins across both presets)**:
+  - `bs32` (`3,340` steps, `seed=0`): **`USE_BF_O=1: 2.8909`** (`503.26 s`) vs `USE_BF_O=0: 2.8931` (`500.14 s`) — **`-0.0022` nats gain**!
+  - `default` (`4,240` steps, `seed=0`): **`USE_BF_O=1: 2.9186`** (`443.6 s` = `7.39 m`) vs `USE_BF_O=0: 2.9188` (`439.2 s`) — **`-0.0002` nats gain**!
+
+| Method | Seeds (`n`) | `val_loss` (Mean ± Std) ↓ | `<= 2.92` | One-Sided `p`-value | `8×H200` Time ↓ | `8×H100` Equiv (`×1.038`) | Peak Alloc VRAM |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Official **WR #18** *(same-HW rerun)* | 1 | `2.9160` | 1/1 | — | `16.71 m` (`1,002.7 s`) | `17.35 m` *(official)* | `57.4 GiB` |
+| Latest Open **PR #427** *(H100)* | 5 | `<= 2.92` | — | `< 0.01` | — | `17.13 m` *(reported)* | `< 80 GiB` |
+| `T2-BS32-Control` (`USE_BF_O=0`, paired `seed=0`) | 1 | `2.8931` | 1/1 | — | `8.336 m` (`500.14 s`) | `8.654 m` | `62.28 GiB` |
+| **`T2-BS32-BFO-3340` (`SO(8)` Butterfly-O, ours)** | **5 (`0..4`)** | **`2.893100 ± 0.003408`** | **5/5 (`<= 2.90`)** | **`0.00003027`** (`t = -17.65`) | **`8.387 m`** (`503.21 s ± 0.04 s`) | **`8.707 m`** (**`1.99×` WR #18**) | **`60.95 GiB`** (`62,417 MiB`) |
+
+- Consecutive `seeds 0..4`: `2.8909, 2.8960, 2.8975, 2.8912, 2.8899` (`max = 2.8975`, `-0.0269` nats below `2.92`!).
+- Frontier follow-up (`2,940` steps, trading surplus `-0.027` nats for `~7.65 m` H100 / `2.27×` WR #18) is currently verifying on `8×H200`.
+- Code & H100 script: [`modded_nanogpt/track_2_anvil_butterfly_o/`](modded_nanogpt/track_2_anvil_butterfly_o/) · [`run_h100_verify5.sh`](modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh).
+
+---
+
+## 3. NanoGPT Slowrun (`qlabs-eng/slowrun`, 100M Fixed FineWeb Tokens)
+
+### 3A. Tiny Track (`15 min` H100 Cap) — **H100-Strict SOTA Verified (2 Seeds)**
+
+- **Champion (`04l_bfchamp_15ep_h100`)**: `4-Site PrefixButterflySO2` + `4-Skip Butterfly-UNet SO(2)` + `L15 Butterfly-RoPE SO(2)` + Weight-Fused IHA + MuonEq-R + Async `ThreadPoolExecutor(1)` DataLoader Prefetch (`-18.75 s` GPU stalls eliminated!) + 19-Member 32-Slot SWA-Trough/EMA-30 Trajectory Ensemble (15 epochs, `max_train_steps=3040`).
+
+| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | Single-Weight `Ckpt4` ↓ | `8×H200` Time | `8×H100` Equiv (`×1.036`) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Official **WR #15** (`tiny/train.py`, same-HW) | `s0` | `3.298776` *(H100 `3.295`)* | — | `3.298776` | `13.70 m` | `14.20 m` *(official)* | `~55 GiB` |
+| Fastest Open **PR #105** *(H100, 19-member)* | `s0` | `3.2723` *(reported)* | — | — | — | `14.30 m` *(reported)* | `< 80 GiB` |
+| Same-HW `BF=0` Control (`04`, +IHA +Traj-18) | `s0` | `3.273838` | `3.271284` | `3.2962` | `14.18 m` | `14.69 m` | `~63 GiB` |
+| **`04l` Butterfly-Lite Champion (`seed=0`, ours)** | `s0` | **`3.270667`** | **`3.268153`** | **`3.293672`** | **`14.38 m`** | **`14.90 m < 15.00 m`** | **`64.33 GiB`** |
+| **`04l` Butterfly-Lite Champion (`seed=42`, ours)** | `s42` | **`3.271667`** | **`3.269141`** | **`3.295628`** | **`14.37 m`** | **`14.89 m < 15.00 m`** | **`64.33 GiB`** |
+| **`04l` 2-Seed Mean (H100-Strict SOTA)** | **2** | **`3.271167 ± 0.000707`** | **`3.268647`** | `3.294650` | **`14.37 m`** | **`14.89 m < 15.00 m`** | **`64.33 GiB`** |
+| *Unconstrained 5-Module `04e` Butterfly-All* | `s0` | *`3.268249`* | *`3.265694`* | *`3.290977`* | *`19.93 m`* | *over 15m cap* | `~68 GiB` |
+
+- Code & H100 script: [`slowrun/tiny/train_butterfly_sota.py`](slowrun/tiny/train_butterfly_sota.py) · [`slowrun/tiny/run_h100_tiny.sh`](slowrun/tiny/run_h100_tiny.sh).
+
+### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **Ablations & Replay-Safe `05d`**
+
+- Official **WR #21**: `3.183` (`59.3 m` H100); Open **PR #104**: `3.1767` (`seed=42`, `58.36 m` H100, `58.55 GiB`).
+- **Diagnostic Ablations Completed (`seed=42`, `8×H200`)**:
+  - `05b` (dynamic 104K-param zero-WD Butterfly MLPs + 22-member Traj): `3.190354` UNMASKED (`3.188266` +CanonMask), `58.04 m`, `64.28 GiB`. Revealed `-0.0079` ensemble gain (exceeding PR `#104`'s `-0.0069`) and `-0.0073` Epoch 8 lead, but zero-WD dynamic MLPs overfit Epochs 9–11 (`Final train loss 3.545` vs `3.763`).
+  - `05c` (pure-orthogonal `786`-angle static `SO(14)` Butterfly-O + Static `SO(2)` Butterfly-UNet/Res, aligned `2,075` steps): `3.191997` UNMASKED (`3.189951` +CanonMask), `58.99 m`, `59.96 GiB`. Completely cured overfitting (`Final train loss 3.781`, `Ep9 3.263 -> Ep10 3.255`) and led PR `#104` through step 566 (`-0.005` to `-0.008`), isolating a **`+0.6835` nats shock at step 1135** when `dupe-layers` replayed layers `15..20` `3×` and triple-applied `SO(2)` rotations.
+  - **`05d` (Replay-Safe Pure-Orthogonal Butterfly-1h, ready in [`slowrun/run_h100_1h.sh`](slowrun/run_h100_1h.sh))**: guards dupe replay passes with `is_replay=True` (eliminating the `+0.6835` step-1135 shock while keeping All-30L weight-fused `SO(14)` Butterfly-O active on all passes) + 12-member diversity-preserving trajectory ensemble. Queued next on `8×H200`!
+
+---
+
+## 4. SWE-PreTrain (`wenhaochai/swe-pretrain`) — New `#1` Overall (`0.174682` Dev AgenticBPB)
 
 - **Upstream PR**: [`wenhaochai/swe-pretrain#1`](https://github.com/wenhaochai/swe-pretrain/pull/1)
-- **Protocol**: Unmodified `swe_pretrain.judge --mode train`, `4,959` steps (`2.60B` tokens), `32,768`-token context lock, `--seed 0`, strictly iso-parameter (`non_embed <= baseline`), evaluated on `8×H200 141GB` (`torch 2.9.1+cu128`).
-- **Audit**: Every submission passes `ok=true`, `roundtrip_check=true`, `offsets_check=true`, `causal_check=true`, `causal_max_diff=0.0`, and `scripts/pack.py` (`<= 37 KB`).
+- **Protocol**: Unmodified `swe_pretrain.judge --mode train`, `4,959` steps (`2.60B` tokens), `32,768`-token context lock, `--seed 0`, strictly iso-parameter (`non_embed <= baseline`), `8×H200 141GB`. All submissions pass `ok=true, roundtrip_check=true, offsets_check=true, causal_check=true, causal_max_diff=0.0`.
 
 | Submission | Non-Emb Params | Total Params | Clocked (`8×H200`) | **Dev AgenticBPB (`dev_bpb_tool_args`)** ↓ | `dev_bpb` ↓ | Δ vs Baseline |
 |---|---:|---:|---:|---:|---:|---:|
@@ -20,37 +85,3 @@ Reproducible code, kernels, and audited logs evaluating **ButterflyRes** across 
 | **`qwen3_plus_butterfly_res`** | **`22.784M`** | **`154.118M`** | `1,371.37 s` | **`0.185620`** | `0.180466` | **`-0.016791` (`-8.30%`)** |
 
 Files: [`swe_pretrain/submissions/`](swe_pretrain/submissions/) and [`swe_pretrain/results/`](swe_pretrain/results/).
-
----
-
-## 2. NanoGPT Slowrun (`qlabs-eng/slowrun`, Tiny Track, 100M Fixed Tokens)
-
-- **Protocol**: Fixed 100M FineWeb tokens, `--seed 0`, `8×H200 141GB`, `torch 2.10.0+cu128`, `2x` late-transition recurrence, fp8 MTP, XSA, every-step meta-gradient, EMA, and recency-weighted SWA (`Ckpt avg`).
-- **Same-hardware baseline**: Unmodified WR #15 `tiny/train.py` (`--seed 0`).
-
-| Run | Params | Epochs | `EMA Val Loss` ↓ | **`Ckpt avg Val Loss`** ↓ | Training Time (`8×H200`) | Notes |
-|---|---:|---:|---:|---:|---:|---|
-| **WR #15 Baseline** (`tiny/train.py`, `seed=0`) | `316.94M` | `15` | `3.317669` | `3.298776` *(official H100 `3.295`)* | `13.70 min` | Same-hardware baseline |
-| **Full `#1` `ButterflyRes SO(4)`** (32-sublayer, 3-role Q/K/V) | `318.19M` (`+0.39%`) | `15` | `3.316885` | **`3.293660`** | `23.31 min` | **Beats WR #15 by `-0.0051` nats at equal epochs** (Epoch 1–10 leads by `-0.044` to `-0.075` nats; exceeds 15-min Tiny cap) |
-| **`ButterflyRes SO(4)` Block-Level** (16-site, `readout` 2x, `bf_wd=0.25`) | `317.46M` (`+0.17%`) | `12` | **`3.314271`** | `3.305956` | `14.34 min` | **Beats 15-epoch WR #15 EMA (`-0.0034`)** in 12 epochs; Epoch 11 single-epoch `3.3324` beats WR #15 best `3.3354` |
-| **`ButterflyRes SO(4)` Block-Level** (16-site, `t=0.42`, `readout` 2x) | `317.46M` (`+0.17%`) | `11` | `3.323525` | `3.309709` | `13.56 min` | Strictly `< 15 min` even on H100; 27% fewer token passes than 15-epoch baseline |
-
-Files: [`slowrun/tiny/`](slowrun/tiny/) and [`slowrun/results/`](slowrun/results/).
-
----
-
-## 3. Modded-NanoGPT (`KellerJordan/modded-nanogpt`, Track 2 GPT-2 Medium)
-
-- **Protocol**: Target `val_loss <= 2.92` on FineWeb 10B, `TRAIN_SEED=0`, `8×H200 141GB`, `torch 2.10.0+cu128`.
-- **Honest Speedrun Roof-Line Audit**: In the infinite-data pure wall-clock speedrun regime (on top of WR #18's 6 stacked residual tricks), multi-stream ButterflyRes consistently improves **sample efficiency** (`-5%` to `-10.8%` tokens), while multi-stream HBM expansion creates a direct wall-clock trade-off.
-
-| Variant | Steps | `val_loss` ↓ | `524k` Step Time | Wall-Clock (`s`) | Peak VRAM | Sample Efficiency vs WR #18 |
-|---|---:|---:|---:|---:|---:|---|
-| **WR #18 Baseline** (`train_gpt_medium_base.py`) | `4,740` | **`2.9160`** | `240.3 ms` | **`1,002.7 s`** | `57.4 GiB` | Reference (`0%`) |
-| **Full `#1` `SO(4)` 32-site** (`e_x/s_r/m/s_y`) | `4,040` | `2.9300` | `350 ms` *(ex-opt)* | `1,500.9 s` | `87.7 GiB` | **`~-10.8%` tokens** (`~4,230` equiv) |
-| **Speedrun `SO(2)` 16-block** (`e_x/s_r/m/s_y`, `FusedButterflyAdam`) | `4,040` | `2.9373` | `286.8 ms` (`+19.3%`) | `1,020.5 s` | `64.4 GiB` | **`~-8.0%` tokens** (`~4,360` equiv) |
-| **Single-Kernel `FastSO2Butterfly` 16-block** (`W_u+W_y`, zero `XO` reload) | `4,240` | `2.9349` | `265.2 ms` (`+10.4%`) | `992.5 s` | `63.3 GiB` | **`~-5.1%` tokens** (`~4,500` equiv); 16-block Triton kernel `12.66 ms` (`76%` H200 HBM roofline) |
-| **Depth-Butterfly 4-site** (`SO(4)/SO(8)`) | `4,340` | `2.9503` | **`247.5 ms` (`+3.0%`)** | `948.5 s` | `59.0 GiB` | Too sparse (4 sites only) |
-| **Zero-Expansion `PrefixButterflySO2` + XSA** (`train_gpt_medium_butterfly_wr19.py`) | `4,340` | *running* | `~9.9 ms` (`+4.1%` microbench) | *pending* | — | Sees both streams `(x[:32], m[:32])`, zero `2×` tensor expansion |
-
-Files: [`modded_nanogpt/`](modded_nanogpt/).

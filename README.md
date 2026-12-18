@@ -66,7 +66,7 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 
 | Artifact | Public Location | Verification / Hash |
 |---|---|---|
-| **Upstream NextTransformer Proposal & PR** | [Issue #127](https://github.com/Interactive-Active-AI/NextTransformer/issues/127) · [**PR #128**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) | `yanghu819/NextTransformer@butterfly-res` (frozen `5dcdbe9` · PR tip `9ed677b`) |
+| **Upstream NextTransformer Proposal & PR** | [Issue #127](https://github.com/Interactive-Active-AI/NextTransformer/issues/127) · [**PR #128 (MERGED)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) | `yanghu819/NextTransformer@butterfly-res` (frozen `5dcdbe9` · PR tip `9ed677b`) |
 | **Final Checkpoint (`step 46,875`)** | [ModelScope `checkpoint_00046875/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/checkpoint_00046875/`) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · Commit `58ef70b7…` |
 | **Full Logs, 189 Vals & 6 COREs** | [ModelScope `meta/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/meta/`) | Direct [`run_status.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/meta/run_status.json) · [`complete.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json) |
 | **Cumulative Audit & Run Record** | [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `audit_butterfly_res.json` (`ok: true`) · `butterfly_res.json` |
@@ -74,15 +74,17 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 
 ---
 
-## External Benchmarks *(Audited Reproducible Results)*
+## External Benchmarks *(Audited Reproducible Results & 8×H100 Playbook)*
 
-Beyond NextTransformer 49B, we evaluated **ButterflyRes** across three independent public LLM pretraining benchmarks (full code, kernels, and audited logs in [`benchmarks/`](benchmarks/README.md)):
+Beyond NextTransformer 49B ([PR #128](https://github.com/Interactive-Active-AI/NextTransformer/pull/128), **merged**), we transferred Butterfly orthogonal rotations (`SO(2)` / `SO(6)` / `SO(8)` / `SO(14)`) across four public LLM pretraining leaderboards. Full sanitized code, ablations, and **one-command 8×H100 SXM 80GB reproduction scripts** live in [`benchmarks/README.md`](benchmarks/README.md) and [`benchmarks/H100_QUICKSTART.md`](benchmarks/H100_QUICKSTART.md):
 
-| Benchmark | Regime | Baseline | **ButterflyRes** | Result |
+| Benchmark | Butterfly Element | Baseline / Top PR | **ButterflyRes Result** *(8×H200 → H100 Equiv)* | Verification |
 |---|---|---|---|---|
-| **[SWE-PreTrain](https://github.com/wenhaochai/swe-pretrain)** ([PR #1](https://github.com/wenhaochai/swe-pretrain/pull/1)) | 32K context, 2.60B tokens, iso-param (`swe_pretrain.judge`) | `inkling_2_mini_p1` (`#1` of 142): `0.175911` (`22.77M` non-emb)<br>`qwen3_plus_unet_skips`: `0.202411` (`22.82M`) | **`0.174682`** (`22.69M` non-emb, `ok=true, causal=0.0`)<br>**`0.185620`** (`22.78M` non-emb) | **New `#1` overall** (`-0.001229` BPB)<br>**`-8.30%`** on Qwen3 |
-| **[NanoGPT Slowrun](https://github.com/qlabs-eng/slowrun)** (Tiny Track) | Fixed 100M FineWeb tokens, 15 epochs, `seed=0` | WR #15 (`tiny/train.py`, same-HW): `3.298776` (`EMA 3.3177`) | **`3.293660`** (Full `SO(4)`, `+0.39%` params, `23.3m`)<br>`EMA 3.3143` (12-ep block `SO(4)`, `14.3m`) | **Beats WR #15 by `-0.0051` nats** at equal epochs (`-0.044` to `-0.075` Ep 1–10) |
-| **[Modded-NanoGPT](https://github.com/KellerJordan/modded-nanogpt)** (Track 2) | Infinite FineWeb 10B, wall-clock to `<= 2.92`, `seed=0` | WR #18 (`4,740` steps): `2.9160` in `1,002.7 s` | Full `SO(4)`: `~-10.8%` tokens (`+45%` dt)<br>`FastSO2Butterfly`: `~-5.1%` tokens (`+10.4%` dt) | Honest roofline audit: strong token savings vs HBM overhead; zero-expansion `PrefixButterflySO2` (`+4.1%` dt) in progress |
+| **[SWE-PreTrain](https://github.com/wenhaochai/swe-pretrain)** ([PR #1](https://github.com/wenhaochai/swe-pretrain/pull/1)) | Full `SO(8)` `ButterflyRes` (32K ctx, iso-param) | `inkling_2_mini_p1` (`#1` of 142): `0.175911`<br>`qwen3_plus_unet_skips`: `0.202411` | **`0.174682`** (`-0.001229`, **New `#1` Overall**)<br>**`0.185620`** (**`-8.30%`** on Qwen3) | `ok=true, causal=0.0` |
+| **[Modded-NanoGPT Track 1](https://github.com/KellerJordan/modded-nanogpt)** (`<= 3.28`) | Single-Kernel Register-Fused `SO(6)` Butterfly-O (`42` params) + Stage-2/3 `W2` | WR #92: `39.90s` *(H100)*<br>Open PR `#422`: `27.84s` *(H100)* / `25.94s` *(H200)* | **`25.580s ± 0.017s`** H200 (**`27.454s` H100**, **`1.45×` WR #92**, `-357ms` vs PR `#422`) | **`n=16` (`0..15`), `3.2785 ± 0.0017`, `p = 0.001365 < 0.01`**, `35.7 GiB` |
+| **[Modded-NanoGPT Track 2](https://github.com/KellerJordan/modded-nanogpt)** (`<= 2.92`) | Single-Kernel Register-Fused 3-Stage `SO(8)` Butterfly-O (`192` params) + ANVIL-2 `bs32` | WR #18: `17.35m` *(H100)* / `16.71m` *(H200)*<br>Open PR `#427`: `17.13m` *(H100)* | **`8.387m`** (`503.2s`) H200 (**`8.707m` H100**, **`1.99×` WR #18**); beats paired `BF=0` by `-0.0022` | **`n=5` (`0..4`), `2.8931 ± 0.0034` (`5/5 <= 2.90`), `p = 3.0e-5 << 0.01`**, `61.0 GiB` |
+| **[NanoGPT Slowrun Tiny](https://github.com/qlabs-eng/slowrun)** (`15m` H100 cap) | `4-Site PrefixButterflySO2 + 4-Skip Butterfly-UNet + L15 Butterfly-RoPE` + Async Prefetch + 19-Member Traj | WR #15: `3.295` *(H100)* / `3.2988` *(H200)*<br>Open PR `#105`: `3.2723` *(14.3m H100)* | UNMASKED **`3.2707 / 3.2717`** (`mean 3.2712`, `+CanonMask 3.2686`), **`14.37m` H200 (`14.89m < 15m` H100)** | **2 seeds (`0, 42`)**, `64.3 GiB`, beats WR #15 & PR `#105` |
+| **[NanoGPT Slowrun 1h](https://github.com/qlabs-eng/slowrun)** (`60m` H100 cap) | All-30L Weight-Fused `SO(14)` Butterfly-O + Replay-Safe Static `SO(2)` Butterfly-UNet/Res (`770` angles) | WR #21: `3.183` *(59.3m H100)*<br>Open PR `#104`: `3.1767` *(58.4m H100)* | Replay-safe `05d` script packaged (`58m` H100, `60 GiB`, zero `dupe-layers` shock); `05d` verification in progress | See [`benchmarks/H100_QUICKSTART.md`](benchmarks/H100_QUICKSTART.md) |
 
 ---
 
