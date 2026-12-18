@@ -7,6 +7,8 @@
 [![Audit](https://img.shields.io/badge/audit__run-ok%3A%20true%20%7C%20matched-brightgreen)](results/butterfly_res_49b_formal/audit_butterfly_res.json)
 [![Checkpoints: ModelScope](https://img.shields.io/badge/Checkpoints%20%26%20Logs-ModelScope-624aff)](https://modelscope.cn/models/torushy/butterflyres/files)
 
+**Authors:** [@yanghu819](https://github.com/yanghu819) · [@khazic](https://github.com/khazic)
+
 ---
 
 ## The Essence
@@ -116,6 +118,7 @@ butterflyres/
 
 ---
 
-## Acknowledgments
+## Authors & Acknowledgments
 
-We warmly thank the [NextTransformer](https://github.com/Interactive-Active-AI/NextTransformer) authors and contributors for building an open, compute-matched, cryptographically auditable benchmark, as well as the authors of Hyper-Connections, mHC, Attention Residuals, SimpleHC, MSAR, Canon layers, and Hydra whose work inspired and contextualized this study.
+- **Co-Authors:** [@yanghu819](https://github.com/yanghu819) and [@khazic](https://github.com/khazic)
+- We warmly thank the [NextTransformer](https://github.com/Interactive-Active-AI/NextTransformer), [SWE-PreTrain](https://github.com/wenhaochai/swe-pretrain), [Modded-NanoGPT](https://github.com/KellerJordan/modded-nanogpt), and [NanoGPT Slowrun](https://github.com/qlabs-eng/slowrun) communities for building open, auditable LLM pretraining benchmarks, as well as the authors of Hyper-Connections, mHC, Attention Residuals, SimpleHC, MSAR, Canon layers, and Hydra whose work inspired and contextualized this study.
