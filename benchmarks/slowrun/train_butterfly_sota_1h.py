@@ -133,7 +133,7 @@ parser.add_argument("--use-fp8-attn", type=int, default=0, help="Enable Hopper F
 parser.add_argument("--doc-seed-offset", type=int, default=0, help="Seed offset for document/batch shuffling")
 parser.add_argument("--save-ens-logprobs", type=str, default="", help="Prefix path to save per-rank ensemble log-probs")
 parser.add_argument("--trajectory-ensemble", type=int, default=1, help="Enable Peak/Min/Cycle/Window Trajectory Probability Ensemble (0/1)")
-parser.add_argument("--traj-mode", type=str, default="legacy14", choices=["legacy14", "exact12"], help="Trajectory ensemble tracker mode")
+parser.add_argument("--traj-mode", type=str, default="legacy14", choices=["legacy14", "exact12", "exact13"], help="Trajectory ensemble tracker mode")
 parser.add_argument("--use-canon-mask", type=int, default=1, help="Also report exact GPT-2 BPE canonical-masked val loss")
 args = parser.parse_args()
 
@@ -1671,6 +1671,33 @@ class Exact12Tracker:
 
     @torch.no_grad()
     def load_member(self, name):
+        if name == "minima_swa_dec":
+            # Norm-preserved recency-weighted SWA of ep9, ep10, ep11 (1/6, 2/6, 3/6)
+            sh9 = self.archived["ep9_snap"].to(device=self.device, dtype=torch.float32)
+            sh10 = self.archived["ep10_snap"].to(device=self.device, dtype=torch.float32)
+            sh11 = self.archived["ep11_snap"].to(device=self.device, dtype=torch.float32)
+            sh_avg = (1.0 / 6.0) * sh9 + (2.0 / 6.0) * sh10 + (3.0 / 6.0) * sh11
+            full_avg = torch.empty(self.chunk * self.ws, dtype=torch.float32, device=self.device)
+            full_ref = torch.empty(self.chunk * self.ws, dtype=torch.float32, device=self.device)
+            if dist.is_initialized():
+                dist.all_gather_into_tensor(full_avg, sh_avg.contiguous())
+                dist.all_gather_into_tensor(full_ref, sh11.contiguous())
+            else:
+                full_avg.copy_(sh_avg)
+                full_ref.copy_(sh11)
+            off = 0
+            for p in self.params:
+                n = p.numel()
+                t = full_avg[off:off + n].view_as(p)
+                if p.ndim >= 2 and n >= 4096:
+                    ref_t = full_ref[off:off + n].view_as(p)
+                    nr, na = ref_t.norm(), t.norm()
+                    if na > 0:
+                        t = t * (nr / na)
+                p.data.copy_(t.to(p.dtype))
+                off += n
+            del sh9, sh10, sh11, sh_avg, full_avg, full_ref
+            return
         shard_gpu = self.archived[name].to(device=self.device, dtype=torch.float32)
         full = torch.empty(self.chunk * self.ws, dtype=torch.float32, device=self.device)
         if dist.is_initialized():
@@ -1685,7 +1712,7 @@ class Exact12Tracker:
         del shard_gpu, full
 
 _exact12_tracker = None
-if args.trajectory_ensemble and args.traj_mode == "exact12" and not args.eval_logit_avg:
+if args.trajectory_ensemble and args.traj_mode in ("exact12", "exact13") and not args.eval_logit_avg:
     _exact12_tracker = Exact12Tracker(orig_model.parameters(), ddp_rank, ddp_world_size, device, num_iterations, args.num_epochs)
     print0(f"Exact12 tracker initialized: chunk={_exact12_tracker.chunk:,} ({_exact12_tracker.chunk * 4 / 1e9:.2f} GB/buffer), "
            f"boundaries e6={_exact12_tracker.e6}, e7_half={_exact12_tracker.e7_half}, e7={_exact12_tracker.e7}, "
@@ -2027,11 +2054,30 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
         ("ema61_ep8",      0.0240),
         ("avg_last_cycle", 0.1071),
     ]
-    avail_specs = [(n, w) for n, w in EXACT12_SPECS if n in _exact12_tracker.archived]
+    if args.traj_mode == "exact13":
+        # Fixed prior: blend 6.5% norm-preserved minima_swa_dec (~3.210 single-weight) alongside Exact12
+        EXACT_SPECS = [
+            ("ep7_snap",       0.0119),
+            ("ep8_snap",       0.0239),
+            ("ep9_snap",       0.2200),
+            ("ep10_snap",      0.2050),
+            ("ep11_snap",      0.2720),
+            ("avg_ep7_half",   0.0214),
+            ("avg_ep7_full",   0.0195),
+            ("ema61_ep7",      0.0129),
+            ("ema121_ep7",     0.0092),
+            ("avg_ep8_full",   0.0376),
+            ("ema61_ep8",      0.0240),
+            ("avg_last_cycle", 0.0776),
+            ("minima_swa_dec", 0.0650),
+        ]
+    else:
+        EXACT_SPECS = EXACT12_SPECS
+    avail_specs = [(n, w) for n, w in EXACT_SPECS if (n in _exact12_tracker.archived or (n == "minima_swa_dec" and all(k in _exact12_tracker.archived for k in ("ep9_snap", "ep10_snap", "ep11_snap"))))]
     tot_w = sum(w for _, w in avail_specs)
     member_specs_12 = [(n, w / tot_w) for n, w in avail_specs]
     n_members = len(member_specs_12)
-    print0(f"\n--- Exact12 Trajectory Ensemble ({n_members} members): " + ", ".join(f"{n}:{w:.4f}" for n, w in member_specs_12) + " ---")
+    print0(f"\n--- {args.traj_mode.capitalize()} Trajectory Ensemble ({n_members} members): " + ", ".join(f"{n}:{w:.4f}" for n, w in member_specs_12) + " ---")
 
     canon_mask_gpu = None
     if args.use_canon_mask:
@@ -2066,9 +2112,11 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
         return (tl / tt).item()
 
     log_p_ens = None
+    log_p_ens12 = None
     log_p_ens_cm = None
     log_p_min3_eq = None
     log_p_min3_wt = None
+    w12_map = dict(EXACT12_SPECS)
     min3_wt_map = {"ep9_snap": 1.0 / 6.0, "ep10_snap": 2.0 / 6.0, "ep11_snap": 3.0 / 6.0}
     shifts = torch.arange(8, dtype=torch.uint8, device=device)
     for mi, (mname, w_m) in enumerate(member_specs_12):
@@ -2098,6 +2146,9 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
         print0(f"  member [{mi+1:02d}/{n_members:02d}] {mname:15s} (w={w_m:.4f}) | Val Loss: {m_loss:.6f}")
         cat_lp = cat_lp_raw + math.log(w_m)
         log_p_ens = cat_lp if log_p_ens is None else torch.logaddexp(log_p_ens, cat_lp)
+        if args.traj_mode == "exact13" and mname in w12_map:
+            lp12 = cat_lp_raw + math.log(w12_map[mname])
+            log_p_ens12 = lp12 if log_p_ens12 is None else torch.logaddexp(log_p_ens12, lp12)
         if mname in min3_wt_map:
             lp_eq = cat_lp_raw + math.log(1.0 / 3.0)
             lp_wt = cat_lp_raw + math.log(min3_wt_map[mname])
@@ -2110,6 +2161,8 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
     if log_p_min3_eq is not None:
         print0(f"Min-3 Prob-Avg (equal, WR #21 protocol): {_reduce_nll_12(log_p_min3_eq):.6f}")
         print0(f"Min-3 Prob-Avg (recency, WR #21 protocol): {_reduce_nll_12(log_p_min3_wt):.6f}")
+    if log_p_ens12 is not None:
+        print0(f"Trajectory-12 (Exact12) Val Loss (unmasked): {_reduce_nll_12(log_p_ens12):.6f}")
     ens_loss = _reduce_nll_12(log_p_ens)
     print0(f"Trajectory-{n_members} Ensemble Val Loss (unmasked): {ens_loss:.6f}")
     if ens_loss < min_val_loss:
