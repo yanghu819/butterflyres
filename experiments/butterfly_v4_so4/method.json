@@ -1,0 +1,29 @@
+{
+  "name": "butterfly_v4_so4",
+  "family": "residual",
+  "title": "Scalable ButterflyRes v4-SO4: Fast Reversible 4-Stream Lie-Algebra SO(4) Highway",
+  "options": {
+    "streams": 4,
+    "groups": 24,
+    "rank": 48,
+    "temporal_size": 3,
+    "anchor_every": 8,
+    "c_g": 0.5,
+    "theta_scale": 1.0
+  },
+  "debug_options": {
+    "streams": 4,
+    "groups": 4,
+    "rank": 8,
+    "temporal_size": 3,
+    "anchor_every": 4,
+    "c_g": 0.5,
+    "theta_scale": 1.0
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4864,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

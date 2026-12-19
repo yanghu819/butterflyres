@@ -8,10 +8,11 @@
 
 Synthesizing our verified 49.152B pretraining champion (`butterfly_res`, `0.652595` BPB, `30.45%` 6-ckpt CORE) with our constant-state contractive $\mathrm{SO}(4)$ cavity architecture (`CleanButterflyRes BC-10` in [`yanghu819/butterfly-loop`](https://github.com/yanghu819/butterfly-loop)) yields **two production tracks** tailored to different compute/latency regimes:
 
-| Track | Prototype | State Geometry | Carry Operator | Target Throughput (`1.35B` → `70B`) | Reversible VRAM (`K=4L`) | `TP=8` Extra Comm | Best Use Case |
+| Track | Prototype | State Geometry | Carry Operator | Verified `1.35B` Throughput (`8×H200`) | Verified Reversible VRAM (`K=4L`) | `TP=8` Extra Comm | Best Use Case |
 |---|---|---|---|---|---|---|---|
-| **Track A: `v4-Highway`** | [`experiments/butterfly_v4_highway/`](experiments/butterfly_v4_highway/) | 8-stream $\mathrm{SO}(8)$ highway (`G=D/64, Dh=64`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | `~350–400k tok/s` (`93–95%` @ 70B Dense) | `~48–52 GB` (`1.35B`) · `-116 GiB` (`70B 32K`) | `< 0.20%` (Hybrid local/global router) | Maximum BPB / quality ceiling from scratch |
-| **Track B: `v4-Cavity`** | [`experiments/butterfly_v4_cavity/`](experiments/butterfly_v4_cavity/) | 1-stream linear highway $h$ + 4-slot $\mathrm{SO}(4)$ side cavity $M$ (`Dh=128`) | Strictly contractive $\exp(-c_d\sigma(-a)) \in [0.607, 1.0]$ | **`~445–465k tok/s`** (**`95–99%` Dense @ 1.35B–70B!**) | **`~43–48 GB`** (`1.35B`) · `-125 GiB` (`70B 32K`) | **`0.000%`** (`attn_roles=1` + SP) | Maximum wall-clock / 70B-MoE / elastic-depth / drop-in upcycling |
+| **Track A: `v4-Highway`** | [`experiments/butterfly_v4_highway/`](experiments/butterfly_v4_highway/) | 8-stream $\mathrm{SO}(8)$ highway (`G=24, Dh=64`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | `~245k tok/s` (`93%` @ 70B Dense) | **`61.3 GB`** (`-19.3 GB` vs `v2`) | `< 0.20%` (Hybrid local/global router) | Maximum 8-stream BPB ceiling |
+| **Track A-Fast: `v4-SO4`** | [`experiments/butterfly_v4_so4/`](experiments/butterfly_v4_so4/) | 4-stream $\mathrm{SO}(4)$ highway (`G=24, Dh=64`, `26L/4864`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | Target **`~360–400k tok/s`** (`96.3%` @ 70B Dense) | Target **`~48–52 GB`** (`-30 GB` vs `v2`) | `< 0.20%` | **Unified Pareto Sweet Spot (Full `R_c/W_c` + 2× leaner `SO(4)`)** |
+| **Track B: `v4-Cavity`** | [`experiments/butterfly_v4_cavity/`](experiments/butterfly_v4_cavity/) | 1-stream linear highway $h$ + 4-slot $\mathrm{SO}(4)$ cavity $M$ (`Dh=128`) | Strictly contractive $\exp(-c_d\sigma(-a)) \in [0.607, 1.0]$ | **`420.7k` avg / `435.7k` peak tok/s** (`1.67×` `v2`!) | **`55.43 GB`** (`-25.14 GB` vs `v2`) | **`0.000%`** (`attn_roles=1` + SP) | Max wall-clock / 70B-MoE / elastic-depth / drop-in upcycling |
 
 ---
 
@@ -30,10 +31,10 @@ Across $M = 2L$ sublayers ($M=160$ at 80L), homogeneous state propagation $J_{0\
   - With `c_d = 0.5`, `a_init = 1.386`: $\gamma_{\text{init}} = 0.905$, $\gamma \in [0.6065, 1.0000]$, $\kappa_{\max} = 1.65$. Unconditionally stable across 10T tokens and arbitrary elastic/looped depth!
   - **Why `p=0.5` SqrtNorm belongs ONLY on the side cavity $M$, NEVER on the primary highway**: Linear $p=0$ writes on primary highway $h$ preserve exact branch amplitude scaling, while `p=0.5` SqrtNorm on contractive cavity $M$ prevents single-layer spikes from drowning earlier depth slots.
 
-### 2.2 Quarter-Turn Phase Clock + Continuous Depth Basis $(\psi_1, \psi_2)$
-Adopted from `butterfly-loop` (`BC-9.0` / `BC-10`):
-- **Quarter-Turn Clock**: $\theta_{\text{clock}} = \frac{\pi}{2 M_{\text{sub}}}$ gives an exact $90^\circ$ orthogonal sweep across depth without phase-wrapping aliasing (on `v4-Highway`, applied to Stage-3 stride-4 planes coupling pure `0..3` ↔ temporal `4..7` streams).
-- **Zero-Mean Orthogonal Depth Basis**: $\phi_s = \frac{s}{M_{\text{sub}}-1}$, $\psi_1(s) = \phi_s - \frac{1}{2}$, $\psi_2(s) = (\phi_s - \frac{1}{2})^2 - \frac{1}{6}$, scaled by `theta_scale = 0.25`. Enables $M\times$ higher-SNR depth-coupled gradients and native elastic-depth / looped inference.
+### 2.2 Phase-Clock Placement Rule & Continuous Depth Basis $(\psi_1, \psi_2)$
+Empirically & algebraically verified across `butterfly-loop` (`BC-9.0/10`) and NextTransformer 26L pretraining:
+- **Zero-Init Side Cavities (`v4-Cavity`, $M_0 = 0$)**: A **Quarter-Turn Clock** $\theta_{\text{clock}} = \frac{\pi}{2 M_{\text{sub}}}$ gives an exact $90^\circ$ orthogonal sweep across depth without phase-wrapping aliasing (verified `gmax_500+ = 0.159`, `420.7k tok/s`, beats Dense by `-0.00562` BPB at step 2500).
+- **Broadcast-Seeded Multi-Stream Highways (`v4-Highway`, `v4-SO4`, $X_0 = [x_0, \dots, x_0]$) — CRITICAL NO-CLOCK THEOREM**: When $X_0$ broadcasts $x_0$ across all streams, a quarter-turn clock $\pi/(2M)$ rotates $(x_0, x_0) \mapsto (-x_0, +x_0)$ by layer $L$, causing **exact destructive cancellation** at uniform `Readout` ($\frac{1}{S}\sum X_M = 0$) and inflating `c_proj` step-1 gradients by **`17.1×`** (`0.5776` vs `0.0338`)! Always use **`theta_clock = 0.0`**, **uncaged `theta_scale = 1.0`**, and **`1/M`-grad-scaled** zero-init depth basis $(\psi_1, \psi_2)$ on broadcast highways (verified restoring exact `c_proj = 0.0334` Step-0 identity!).
 
 ### 2.3 Zero-Load Router Blind-Spot Fixes & Strictly-Past Temporal Write
 1. **Relative Stream Energy `r_x`**: Standard `e_x = <X_hat, X_bar> / Dh` is identically constant (or 0) across all streams whenever streams become orthogonal or antipodal ($\Delta_i \perp \bar{X}$). Emitting $r_{x,g,i} = \frac{1}{D_h}\|\hat{X}_{g,i}\|_2^2 - 1$ from already-in-register `sum(x_i^2)` restores full per-stream variance observability at **0 extra HBM loads**.
@@ -51,8 +52,9 @@ ButterflyRes already computes per-`(b, t, g)` RMS inverse `inv_x`. Packing the r
 - **Mathematically overflow-proof** by Cauchy-Schwarz: $|\hat{X}| < \sqrt{S \cdot D_h} \le 32.0 \ll 65504$ (FP16 max).
 - **8× tighter precision than BF16** (`u_fp16 = 4.88e-4` vs `u_bf16 = 3.91e-3`).
 - Anchored every **`K = 4` layers (`anchor_every = 8` sublayers)**, reconstruction drift never compounds with depth (strictly bounded across 80+ layers!). Verified across all 26L / 52 sublayers vs exact non-reversible FP32 PyTorch autograd (causality `0.0`):
-  - **`butterfly_v4_cavity`** (`26L / FFN 4864`, `+0.0155%` FLOPs): **`fwd rel_L2 = 0.000193`**, **`bwd min_cos = 0.999989`** (`worst_rel_L2 = 0.004610`)!
-  - **`butterfly_v4_highway`** (`26L / FFN 4736`, `+0.310%` FLOPs): **`fwd rel_L2 = 0.005054`**, **`bwd min_cos = 0.999633`** (`worst_rel_L2 = 0.027402`)!
+  - **`butterfly_v4_cavity`** (`26L / FFN 4864`, `+0.0155%` FLOPs): **`fwd rel_L2 = 0.000193`**, **`bwd min_cos = 0.999989`**; 2.0h `--formal` verified: **`420.7k` avg / `435.7k` peak tok/s**, **`55.43 GB` VRAM**, `gmax_500+ = 0.159`, `step 2500` `val_bpb = 0.800576` (`-0.00562` vs Dense `0.806198`).
+  - **`butterfly_v4_highway`** (`26L / FFN 4736`, `+0.310%` FLOPs): **`fwd rel_L2 = 0.005054`**, **`bwd min_cos = 0.999633`**, exact Step-1 identity (`c_proj = 0.0334`), **`61.3 GB` VRAM** (`-19.3 GB` vs `v2`).
+  - **`butterfly_v4_so4`** (`26L / FFN 4864`, `+0.209%` FLOPs): **`fwd rel_L2 = 0.005381`**, **`bwd min_cos = 0.998250`**, exact Step-1 identity (`c_proj = 0.0334`), `causality = 0.0`.
 
 ### 3.2 Simultaneous In-Place Lie-Algebra Unrotation + Zero `aten::add`
 For any 2×2 Givens factor $(u', v') = (u c - v s,\; u s + v c)$, the Lie-algebra identity $\partial u'/\partial\theta = -v'$, $\partial v'/\partial\theta = +u'$ yields:

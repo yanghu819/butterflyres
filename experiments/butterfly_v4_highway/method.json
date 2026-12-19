@@ -9,7 +9,7 @@
     "temporal_size": 3,
     "anchor_every": 8,
     "c_g": 0.5,
-    "theta_scale": 0.25
+    "theta_scale": 1.0
   },
   "debug_options": {
     "streams": 8,
@@ -18,7 +18,7 @@
     "temporal_size": 3,
     "anchor_every": 4,
     "c_g": 0.5,
-    "theta_scale": 0.25
+    "theta_scale": 1.0
   },
   "shell": {
     "layers": 26,

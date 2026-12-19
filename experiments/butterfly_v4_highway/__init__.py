@@ -81,16 +81,25 @@ class ButterflyPastTemporalSeed(nn.Module):
         return temporal_mix_past3(x0, self.W_t0)
 
 
-class ButterflyV4HighwayShared(nn.Module):
-    """Shared continuous depth-basis angle controller across depth (BC-9/10 Quarter-Turn Clock)."""
+class _GradScaleFn(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, scale: float) -> torch.Tensor:
+        ctx.scale = float(scale)
+        return x.view_as(x)
 
-    def __init__(self, groups: int, n_sub: int, theta_scale: float = 0.25):
+    @staticmethod
+    def backward(ctx, grad_output: torch.Tensor):
+        return grad_output * ctx.scale, None
+
+
+class ButterflyV4HighwayShared(nn.Module):
+    """Shared continuous depth-basis angle controller across depth (exact Step-0 identity: theta=0)."""
+
+    def __init__(self, groups: int, n_sub: int, theta_scale: float = 1.0):
         super().__init__()
         self.groups = int(groups)
         self.n_sub = int(n_sub)
         self.theta_scale = float(theta_scale)
-        # Quarter-Turn Clock on Stage-3 stride-4 angles (8..11) coupling pure (0..3) <-> temporal (4..7)
-        self.theta_clock = math.pi / float(2 * self.n_sub)
         self.theta_base = nn.Parameter(torch.empty(self.groups, 12))
         self.theta_lin = nn.Parameter(torch.empty(self.groups, 12))
         self.theta_quad = nn.Parameter(torch.empty(self.groups, 12))
@@ -104,16 +113,11 @@ class ButterflyV4HighwayShared(nn.Module):
         self.theta_quad.zero_()
 
     def eval_theta_static(self, psi1: float, psi2: float, delta_theta0: torch.Tensor) -> torch.Tensor:
-        th = self.theta_scale * (
-            self.theta_base.float()
-            + psi1 * self.theta_lin.float()
-            + psi2 * self.theta_quad.float()
-            + delta_theta0.float()
-        )
-        # Add Quarter-Turn Clock to Stage-3 stride-4 planes (indices 8..11)
-        clock = torch.zeros_like(th)
-        clock[:, 8:12] = self.theta_clock
-        return th + clock
+        inv_m = 1.0 / float(max(1, self.n_sub))
+        tb = _GradScaleFn.apply(self.theta_base, inv_m).float()
+        tl = _GradScaleFn.apply(self.theta_lin, inv_m).float()
+        tq = _GradScaleFn.apply(self.theta_quad, inv_m).float()
+        return tb + psi1 * tl + psi2 * tq + delta_theta0.float()
 
 
 class ButterflyV4HighwaySublayer(nn.Module):
