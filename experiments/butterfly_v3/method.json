@@ -1,0 +1,29 @@
+{
+  "name": "butterfly_v3",
+  "family": "residual",
+  "title": "Unified Triple-Orthogonal Temporal ButterflyRes (SO(8)+theta_0 x SO(H) Butterfly-O x SO(2) Butterfly-RoPE + Temporal Mix)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "rank": 56,
+    "temporal_size": 4,
+    "bfo_stages": 3,
+    "rope_layers": 4,
+    "rope_rank": 16
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 4,
+    "rank": 8,
+    "temporal_size": 4,
+    "bfo_stages": 3,
+    "rope_layers": 2,
+    "rope_rank": 8
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4736,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

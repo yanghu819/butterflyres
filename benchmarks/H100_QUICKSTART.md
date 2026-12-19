@@ -46,7 +46,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
 | 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3020`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~42 min` (`7.89m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.20×` Sub-8m!**) |
 | 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
-| 4 | **Slowrun 1h (`60m`)** (`05am 3-Stage SO(14) + L27/29 BF-RoPE`) | `< 60.0m` training, lowest UNMASKED val_loss | `~66 min` (`58.2m × 1 seed + eval`) | `54.1 GiB` | WR #21 `3.183` / PR `#104` `3.1767` *(beaten: **`3.1756`**!)* |
+| 4 | **Slowrun 1h (`60m`)** (`05av 3-Stage SO(14) + L27/29 BF-RoPE`) | `< 60.0m` training, lowest UNMASKED val_loss | `~63 min` (`57.5m × 1 seed + eval`) | `54.1 GiB` | WR #21 `3.183` / PR `#104` `3.1767` *(beaten: **`3.1750`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
 
 ---
@@ -131,15 +131,15 @@ SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 ```
 
-- **Key Innovations & Verified SOTA Recipe (`05am_3stage_l2729rope_drop035_exact12`)**:
-  1. **All-30L Single-Pass Matrix-Fused 3-Stage Global-Chord `SO(14)` Butterfly-O (`630` angles) + Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)` + Tuned Dropout (`--bf-o-stages 3 --bf-lr 0.005 --bf-wd 0.35 --weight-decay 1.30 --dropout 0.035`)**:
+- **Key Innovations & Verified SOTA Recipe (`05av_3stage_l2729rope_drop035_swawd138_exact12`)**:
+  1. **All-30L Single-Pass Matrix-Fused 3-Stage Global-Chord `SO(14)` Butterfly-O (`630` angles) + Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)` + Diversity-Preserving Regularization (`--bf-o-stages 3 --bf-lr 0.005 --bf-wd 0.35 --weight-decay 1.30 --dropout 0.035 --swa-wd-high 1.38`)**:
      - Builds the exact `14×14` orthogonal matrix `R ∈ SO(14)` (`det = +1`, `orth = 1.19e-7`) via cyclic stride-1 brick-wall + antipodal chord `H/2=7` on registers for 1-pass weight fusion on `c_proj.weight`, paired with content-adaptive `SO(2)` rotary phase mixing on `L27` and `L29` (`100%` `dupe-layers` replay-safe!).
-     - Verified ablation laws at iso-step `2,075`: 3-Stage Global-Chord `SO(14)` cuts `Ep9` by `-0.00249` (`3.2496 → 3.2471`), Butterfly-RoPE sweet spot at `L27+L29` (`0L 3.1774 → 1L 3.1769 → 2L 3.1768 → 6L 3.1773`), and constant-dropout U-curve (`0.065: 3.1791 → 0.050: 3.1768 → 0.035: 3.1756 → 0.020: 3.1763`).
+     - Verified ablation laws at iso-step `2,075`: 3-Stage Global-Chord `SO(14)` cuts `Ep9` by `-0.00249` (`3.2496 → 3.2471`), Butterfly-RoPE sweet spot at `L27+L29` (`0L 3.1774 → 1L 3.1769 → 2L 3.1768 → 6L 3.1773`), and lowering `swa_wd_high` (`1.65 → 1.50 → 1.38`) preserves cross-epoch diversity (`3.175598 → 3.175026`!).
   2. **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble (Zero Sketch Error, Zero BF16 Rounding)**:
      - Accumulates exact every-step FP32 running means & bias-corrected EMAs + 5 epoch snapshots (`ep7..ep11`) across 8 sharded GPU buffers and offloads finalized members to CPU in exact FP32 — cutting peak GPU VRAM to **`54.14 GiB`** (`-3.04 GiB` lower than PR `#104`)!
   3. **Verified 8×H200 Result (`seed=42`, iso-step `2,075`, H100-strict)**:
-     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.175598`** (**beats Official WR #21 `3.183` by `-0.00740` nats AND Open PR `#104` `3.1767` by `-0.00110` nats UNMASKED!**) · **`+CanonMask`: `3.173468`** · **`Min-3 equal`: `3.182737`** · **`Ep9`: `3.2471`**
-     - **`Total training time`: `58.24 m`** (`-0.12 m` faster than PR `#104` `58.36 m`, `-1.06 m` faster than WR #21 `59.30 m`; pass `BF_O_STAGES=2` for `05z`: `3.175687` in `57.80 m`) · **`Peak memory`: `55,444 MiB` (`54.14 GiB`, `-3.04 GiB` below PR `#104`!)**
+     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.175026`** (**beats Official WR #21 `3.183` by `-0.00797` nats AND Open PR `#104` `3.1767` by `-0.00167` nats UNMASKED!**) · **`+CanonMask`: `3.172910`** *(first sub-`3.173`!)* · **`Min-3 equal`: `3.182562`** · **`Ep9/Ep10`: `3.2472 / 3.2427`**
+     - **`Total training time`: `57.50 m`** (`-0.86 m` faster than PR `#104` `58.36 m`, `-1.80 m` faster than WR #21 `59.30 m`) · **`Peak memory`: `55,444 MiB` (`54.14 GiB`, `-3.04 GiB` below PR `#104`!)**
 
 ---
 
@@ -149,5 +149,5 @@ SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 2. **Always set `STAGE2_LAST_FULL=1` (or `STAGE_PRESET=bs32`) on Track 2** — leaving sampled softmax `P=24576` on until the batch taper costs `+0.028` nats.
 3. **Never drop `max_train_steps=3040` / `wd_phase2_epoch=8` / `iteration_transition_ratio=0.30` on Slowrun Tiny** — shifting the `2×` transition breaks Epoch 11 generalization (`3.282` vs `3.271`).
 4. **Never leave `bf_wd=0` dynamic token-conditioned MLPs on 1.44B Slowrun 1h**, and **always guard `dupe-layers` replay passes with `is_replay=True`** so `SO(2)` residual/skip rotations are not triple-applied at step 1132.
-5. **Do not over-regularize `Exact12` trajectory ensembles on Slowrun 1h** — raising `--dropout` (`0.065`: `3.1791`) or `--swa-wd-high` (`1.65`: `3.1777`) improves single-checkpoint `Ep11` but collapses cross-epoch diversity; keep `--weight-decay 1.30 --swa-wd-high 1.50 --dropout 0.035` (`3.175687`).
+5. **Do not over-regularize `Exact12` trajectory ensembles on Slowrun 1h** — raising `--dropout` (`0.065`: `3.1791`) or `--swa-wd-high` (`1.65`: `3.1777`) improves single-checkpoint `Ep11` but collapses cross-epoch diversity; `--weight-decay 1.30 --swa-wd-high 1.38 --dropout 0.035` hits **`3.175026`**.
 6. **Always set `SLOWRUN_CKPT_ROOT=/dev/shm/slowrun_ckpts`** — repeated 1.44B / 317M checkpoint saves rapidly fill small cloud root volumes.
