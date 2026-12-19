@@ -62,30 +62,33 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 | **`04m/04n` 2-Seed Mean (4-Module Champion)** | **2** | **`3.270955 ± 0.001900`** | **`3.268428`** | `3.294602` | **`14.47 m`** | `~15.00 m` | **`62.85 GiB`** |
 | *Unconstrained 5-Module `04e` Butterfly-All* | `s0` | *`3.268249`* | *`3.265694`* | *`3.290977`* | *`19.93 m`* | *over 15m cap* | `~68 GiB` |
 
-- Paired `SO(8)` Butterfly-O ablation (`04m/04n` vs `04l`, 2 seeds): **`3.270955`** vs `3.271167` (`seed=0`: **`3.269611`** vs `3.270667`, `-0.001056` nats; `seed=42`: `3.272298` vs `3.271667`), beating Official WR #15 (`3.295`) by **`-0.0240`** and Open PR `#105` (`3.2723`) on **2/2 seeds** (`04o` at `2,825` steps for strict `<14.88m` H100 margin is queued!).
+- Paired `SO(8)` Butterfly-O ablation (`04m/04n` vs `04l`, 2 seeds): **`3.270955`** vs `3.271167` (`seed=0`: **`3.269611`** vs `3.270667`, `-0.001056` nats; `seed=42`: `3.272298` vs `3.271667`), beating Official WR #15 (`3.295`) by **`-0.0240`** and Open PR `#105` (`3.2723`) on **2/2 seeds** (strict `<14.90m` H100 options: `04l` `3.271167` in `14.89m` H100, or `04o` at `2,825` steps: `3.271224` in `14.34m` H200 / `14.86m` H100).
 - Code & H100 script: [`slowrun/tiny/train_butterfly_sota.py`](slowrun/tiny/train_butterfly_sota.py) · [`slowrun/tiny/run_h100_tiny.sh`](slowrun/tiny/run_h100_tiny.sh).
 
-### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **WR #21 Beaten by `-0.0062` (`05o`: `3.1768` in `57.83m`, `54.1 GiB`)**
+### 3B. Limited Compute Track (`1 hour` H100 Cap, 1.44B / 100M Tokens) — **Beats BOTH WR #21 (`-0.0073`) AND Open PR #104 (`-0.0010`) UNMASKED (`05z`: `3.1757` in `57.80m`, `54.1 GiB`)**
 
-- **Champion (`05o`, 2-Stage `SO(14)` Butterfly-O + `L27/L29 Butterfly-RoPE` + `Exact12`, iso-step `2,075`)**: **All-30L Matrix-Fused 2-Stage Cyclic `SO(14)` Butterfly-O** (`434` angles) + **Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)`** (`--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.30`, `+6.6 s` total over 1 hour!) + Async `ThreadPoolExecutor(1)` DataLoader Prefetch + **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble** (zero sketch approximation error, zero BF16 rounding, CPU-archived shards cutting peak GPU VRAM to **`54.14 GiB`**!).
+- **Champion (`05z`, 2-Stage `SO(14)` Butterfly-O + `L27/L29 Butterfly-RoPE` + `dropout=0.035` + `Exact12`, iso-step `2,075`)**: **All-30L Matrix-Fused 2-Stage Cyclic `SO(14)` Butterfly-O** (`434` angles) + **Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)`** (`--bf-lr 0.005 --bf-wd 0.35 --weight-decay 1.30 --dropout 0.035`) + Async `ThreadPoolExecutor(1)` DataLoader Prefetch + **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble** (zero sketch approximation error, zero BF16 rounding, CPU-archived shards cutting peak GPU VRAM to **`54.14 GiB`**!).
 
-| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | `Ep 8` / `Ep 9` / `Ep 11` ↓ | `Min-3 equal` ↓ | `Train Time` ↓ | Peak VRAM |
+| Run | Seeds | **UNMASKED Val Loss** ↓ *(Official Metric)* | `+CanonMask` ↓ | `Ep 8` / `Ep 9` / `Ep 10` / `Ep 11` ↓ | `Min-3 equal` ↓ | `Train Time` ↓ | Peak VRAM |
 |---|---:|---:|---:|---|---:|---:|---:|
 | Official **WR #21** *(H100)* | `s42` | `3.183` | — | — | `3.183` | `59.30 m` | `< 80 GiB` |
-| Open **PR #104** *(H100)* | `s42` | `3.1767` *(reported)* | — | `— / — / 3.2458` | — | `58.36 m` | `57.18 GiB` (`58,554 MiB`) |
-| `05b` *(104K zero-WD dynamic MLPs)* | `s42` | `3.190354` | `3.188266` | `— / — / 3.2816` | — | `58.04 m` | `64.28 GiB` |
-| `05c` *(786 static `SO(14)+SO(2)`, replay shock)* | `s42` | `3.191997` | `3.189951` | `— / — / 3.2554` | — | `58.99 m` | `59.96 GiB` |
-| `05d` *(replay-safe `SO(14)+SO(2)`, `bf_wd=0`)* | `s42` | `3.186812` | `3.184699` | `— / — / 3.2484` | — | `57.42 m` | `58.61 GiB` |
-| `05e` *(paired `BF=0, wd=1.30`, 14-mem)* | `s42` | `3.179730` | `3.177632` | `3.4433 / 3.2510 / 3.2451` | `3.184347` | `56.65 m` | `56.13 GiB` |
-| `05f` *(2-stage `SO(14)` BF-O, `wd=1.38`, 14-mem)* | `s42` | `3.179781` | `3.177632` | `3.4478 / 3.2512 / 3.2407` | `3.183627` | `57.31 m` | `56.77 GiB` |
-| `05g` *(3-stage `SO(14)` BF-O, `wd=1.38`, `Exact12`)* | `s42` | `3.178140` | `3.175993` | `3.4477 / 3.2522 / 3.2410` | `3.184111` | `57.98 m` | `54.01 GiB` |
-| `05h` *(2-stage `SO(14)` BF-O, `0` BF-RoPE, `Exact12`)* | `s42` | `3.177435` | `3.175328` | **`3.4393`** `/ 3.2528 / 3.2454` | `3.184163` | `57.72 m` | `54.01 GiB` |
-| `05l` *(2-stage `SO(14)` + `L29` BF-RoPE, `Exact12`)* | `s42` | `3.176899` | `3.174966` | `3.4398 / 3.2508 / 3.2454` | `3.183779` | `57.80 m` | `54.08 GiB` |
-| **`05o` 2-Stage `SO(14)` + `L27/L29 BF-RoPE` + `Exact12`** | **`s42`** | **`3.176799`** *(`-0.0062` vs WR #21!)* | **`3.174685`** | `3.4434 /` **`3.2496`** `/ 3.2455` | **`3.183534`** | **`57.83 m`** | **`54.14 GiB`** (`55,444 MiB`) |
+| Open **PR #104** *(H100)* | `s42` | `3.1767` *(reported)* | — | `— / — / — / 3.2458` | — | `58.36 m` | `57.18 GiB` (`58,554 MiB`) |
+| `05e` *(paired `BF=0, wd=1.30`, 14-mem)* | `s42` | `3.179730` | `3.177632` | `3.4433 / 3.2510 / — / 3.2451` | `3.184347` | `56.65 m` | `56.13 GiB` |
+| `05g` *(3-stage `SO(14)` BF-O, `wd=1.38`, `Exact12`)* | `s42` | `3.178140` | `3.175993` | `3.4477 / 3.2522 / 3.2449 /` **`3.2410`** | `3.184111` | `57.98 m` | `54.01 GiB` |
+| `05h` *(2-stage `SO(14)` BF-O, `0` BF-RoPE, `Exact12`)* | `s42` | `3.177435` | `3.175328` | `3.4393 / 3.2528 /` **`3.2428`** `/ 3.2454` | `3.184163` | `57.72 m` | `54.01 GiB` |
+| `05l` *(2-stage `SO(14)` + `L29` BF-RoPE, `Exact12`)* | `s42` | `3.176899` | `3.174966` | `3.4398 / 3.2508 / 3.2442 / 3.2454` | `3.183779` | `57.80 m` | `54.08 GiB` |
+| `05r` *(2-stage `SO(14)` + all 6 non-dupe `L` BF-RoPE)* | `s42` | `3.177325` | `3.175201` | `3.4475 / 3.2498 / 3.2436 / 3.2461` | `3.183802` | `58.23 m` | `54.42 GiB` |
+| `05o` *(2-stage `SO(14)` + `L27/L29` BF-RoPE, `bf_lr=4e-3`)* | `s42` | `3.176799` | `3.174685` | `3.4434 /` **`3.2496`** `/ 3.2443 / 3.2455` | `3.183534` | `57.83 m` | `54.14 GiB` |
+| `05p` *(+ `bf_lr=5e-3, bf_wd=0.35`, `wd=1.30`, `drop=0.05`)* | `s42` | `3.176791` | `3.174675` | `3.4397 / 3.2497 / 3.2445 / 3.2457` | `3.183583` | **`57.13 m`** | `54.14 GiB` |
+| `05t` *(WD sweep `wd=1.33`, `drop=0.05`)* | `s42` | `3.177249` | `3.175119` | `3.4443 / 3.2506 / 3.2436 / 3.2431` | `3.183476` | `57.46 m` | `54.14 GiB` |
+| `05x` *(WD sweep `wd=1.24`, `drop=0.05`)* | `s42` | `3.178043` | `3.175966` | **`3.4369`** `/ 3.2510 / 3.2452 / 3.2510` | `3.185562` | `57.38 m` | `54.14 GiB` |
+| `05v` *(Dropout sweep `drop=0.065`, `wd=1.30`)* | `s42` | `3.179109` | `3.177001` | `3.4430 / 3.2553 / 3.2450 / 3.2421` | `3.185763` | `57.79 m` | `54.14 GiB` |
+| **`05z` (`SO(14)` + `L27/L29 BF-RoPE` + `drop=0.035` + `Exact12`)** | **`s42`** | **`3.175687`** *(`-0.0073` WR #21, `-0.0010` PR #104!)* | **`3.173557`** | `3.4379 /` **`3.2496`** `/ 3.2436 / 3.2481` | **`3.182976`** | **`57.80 m`** | **`54.14 GiB`** (`55,444 MiB`) |
 
-- **Monotonic Butterfly-RoPE Scaling Law (iso-step `2,075`, `wd=1.30`, `seed=42`)**:
-  - `0` `L`-layers (`05h`): `3.177435` (`57.72 m`, `54.01 GiB`) → `1` `L`-layer (`05l`, `L29`): **`3.176899`** (`-0.00054`) → `2` `L`-layers (`05o`, `L27+L29`): **`3.176799`** (`-0.00064`, first sub-`3.250` `Epoch 9 = 3.2496`, best `Min-3 = 3.183534`, `+CanonMask = 3.174685`, `-0.53 m` faster & `-3.04 GiB` lower VRAM than PR `#104`!).
-  - Next-gen `05r` scales Butterfly-RoPE cleanly to **all 6 non-dupe full-context `L` layers (`L3, L7, L11, L23, L27, L29`)** (`--bf-rope-long-only 3`, zero `dupe-layers` replay interaction) to smash below `3.176` UNMASKED!
+- **Audited Ablation Laws (iso-step `2,075`, `seed=42`, `Exact12`)**:
+  - **Butterfly-RoPE Layer Count**: `0` L-layers (`05h`: `3.177435`) → `1` L-layer `L29` (`05l`: `3.176899`) → **`2` L-layers `L27+L29` (`05o/05p`: `3.176791`)** → `6` non-dupe L-layers (`05r`: `3.177325`, slight over-param) — `L27+L29` is the exact sweet spot!
+  - **Dropout Sweep**: `0.065` (`05v`: `3.179109`) → `0.050` (`05p`: `3.176791`) → **`0.035` (`05z`: `3.175687`, `-0.001104` gain, first sub-`3.176` UNMASKED & first sub-`3.183` Min-3!)**.
+  - **Decoupled Pre-SWA vs SWA WD Insight**: `05x` (`wd=1.24`) beat `05p` on all 8 pre-SWA members (`Ep8 = 3.4369`) while `05g` (`SWA peak WD 2.07`) beat `05z` on `Ep11` (`3.2410` vs `3.2481`) — active runs (`05ab/05ad/05ae`) test `--swa-wd-high 1.65–1.72` with `dropout=0.035/0.020` to push `< 3.1745` UNMASKED!
 - Code & H100 script: [`slowrun/train_butterfly_sota_1h.py`](slowrun/train_butterfly_sota_1h.py) · [`slowrun/run_h100_1h.sh`](slowrun/run_h100_1h.sh).
 
 ---

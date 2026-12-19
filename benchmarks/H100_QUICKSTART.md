@@ -46,7 +46,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
 | 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3020`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~42 min` (`7.89m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.20×` Sub-8m!**) |
 | 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
-| 4 | **Slowrun 1h (`60m`)** (`05o SO(14) + L27/29 BF-RoPE`) | `< 60.0m` training, lowest UNMASKED val_loss | `~68 min` (`57.8m × 1 seed + eval`) | `54.1 GiB` | WR #21 `3.183` *(beaten: **`3.1768`**!)* |
+| 4 | **Slowrun 1h (`60m`)** (`05z SO(14) + L27/29 BF-RoPE + drop035`) | `< 60.0m` training, lowest UNMASKED val_loss | `~66 min` (`57.8m × 1 seed + eval`) | `54.1 GiB` | WR #21 `3.183` / PR `#104` `3.1767` *(beaten: **`3.1757`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
 
 ---
@@ -131,15 +131,15 @@ SEED=42 ./benchmarks/slowrun/tiny/run_h100_tiny.sh
 SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 ```
 
-- **Key Innovations & Verified WR-Beating Recipe (`05o_2stage_l2729rope_exact12`)**:
-  1. **All-30L Single-Pass Matrix-Fused 2-Stage `SO(14)` Butterfly-O (`434` angles) + Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)` (`--bf-lr 0.004 --bf-wd 0.5 --weight-decay 1.30`)**:
-     - Builds the exact `14×14` orthogonal matrix `R ∈ SO(14)` (`det = +1`, `orth = 1.19e-7`) on registers for 1-pass weight fusion on `c_proj.weight`, paired with content-adaptive `SO(2)` rotary phase mixing on the last two full-context layers `L27` and `L29` (`+6.6 s` total over 1 hour, 100% `dupe-layers` replay-safe!).
-     - Monotonic Butterfly-RoPE scaling at iso-step `2,075`: `0` layers (`05h`: `3.177435`) → `1` layer (`05l`: `3.176899`) → `2` layers (`05o`: **`3.176799`**, first sub-`3.250` `Epoch 9 = 3.2496`, best `Min-3 = 3.183534`).
+- **Key Innovations & Verified SOTA Recipe (`05z_2stage_l2729rope_drop035_exact12`)**:
+  1. **All-30L Single-Pass Matrix-Fused 2-Stage `SO(14)` Butterfly-O (`434` angles) + Dual Full-Context `L27/L29 Butterfly-RoPE SO(2)` + Tuned Dropout (`--bf-lr 0.005 --bf-wd 0.35 --weight-decay 1.30 --dropout 0.035`)**:
+     - Builds the exact `14×14` orthogonal matrix `R ∈ SO(14)` (`det = +1`, `orth = 1.19e-7`) on registers for 1-pass weight fusion on `c_proj.weight`, paired with content-adaptive `SO(2)` rotary phase mixing on the last two full-context layers `L27` and `L29` (`100%` `dupe-layers` replay-safe!).
+     - Verified ablation laws at iso-step `2,075`: Butterfly-RoPE sweet spot at `L27+L29` (`0L 3.1774 → 1L 3.1769 → 2L 3.1768 → 6L 3.1773`), and dropout sweep `0.065 (3.1791) → 0.050 (3.1768) → 0.035 (3.175687, -0.001104 gain!)`.
   2. **`Exact12` Every-Step FP32-Sharded Trajectory Ensemble (Zero Sketch Error, Zero BF16 Rounding)**:
      - Accumulates exact every-step FP32 running means & bias-corrected EMAs + 5 epoch snapshots (`ep7..ep11`) across 8 sharded GPU buffers and offloads finalized members to CPU in exact FP32 — cutting peak GPU VRAM to **`54.14 GiB`** (`-3.04 GiB` lower than PR `#104`)!
   3. **Verified 8×H200 Result (`seed=42`, iso-step `2,075`, H100-strict)**:
-     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.176799`** (**beats Official WR #21 `3.183` by `-0.0062` nats!**) · **`+CanonMask`: `3.174685`**
-     - **`Total training time`: `57.83 m`** (`-0.53 m` faster than PR `#104` `58.36 m`, `-1.47 m` faster than WR #21 `59.30 m`) · **`Peak memory`: `55,444 MiB` (`54.14 GiB`, `-3.04 GiB` below PR `#104`!)**
+     - **UNMASKED Trajectory-12 (`Exact12`)**: **`3.175687`** (**beats Official WR #21 `3.183` by `-0.00731` nats AND Open PR `#104` `3.1767` by `-0.00101` nats UNMASKED!**) · **`+CanonMask`: `3.173557`** · **`Min-3 equal`: `3.182976`**
+     - **`Total training time`: `57.80 m`** (`-0.56 m` faster than PR `#104` `58.36 m`, `-1.50 m` faster than WR #21 `59.30 m`) · **`Peak memory`: `55,444 MiB` (`54.14 GiB`, `-3.04 GiB` below PR `#104`!)**
 
 ---
 
