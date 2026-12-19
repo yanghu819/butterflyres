@@ -1,0 +1,31 @@
+{
+  "name": "butterfly_v5_so4_1pass",
+  "family": "residual",
+  "title": "Scalable ButterflyRes v5-SO4-1Pass: Single-Kernel Reversible 4-Stream Lie-Algebra SO(4) Highway",
+  "options": {
+    "streams": 4,
+    "groups": 24,
+    "attn_roles": 3,
+    "wy_rank": 64,
+    "temporal_size": 3,
+    "anchor_every": 8,
+    "c_g": 0.5,
+    "theta_scale": 1.0
+  },
+  "debug_options": {
+    "streams": 4,
+    "groups": 4,
+    "attn_roles": 3,
+    "wy_rank": 8,
+    "temporal_size": 3,
+    "anchor_every": 4,
+    "c_g": 0.5,
+    "theta_scale": 1.0
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4864,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
