@@ -47,7 +47,7 @@ def can_use_highway_triton(x: torch.Tensor, dh: int) -> bool:
 
 
 def _pick_bwd_chunk(bt: int) -> tuple[int, int]:
-    chunk_t = 128 if bt >= 512 else (64 if bt >= 256 else max(1, bt))
+    chunk_t = 64 if bt >= 256 else max(1, bt)
     return chunk_t, (bt + chunk_t - 1) // chunk_t
 
 
@@ -888,7 +888,8 @@ class _HighwaySeedFn(torch.autograd.Function):
         rx = torch.empty((B, T, G, 8), device=x0.device, dtype=torch.float32)
         sr = torch.empty((B, T, G, 8), device=x0.device, dtype=torch.float32)
         rhox = torch.empty((B, T, G), device=x0.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_read_stats_fwd[(B * T * G,)](
             x_hat, scale, kc, ex, rx, sr, rhox,
             G=G, DH=Dh, INV_DH=1.0 / Dh, INV_SQRT_DH=Dh ** -0.5, num_warps=nw,
@@ -909,7 +910,8 @@ class _HighwaySeedFn(torch.autograd.Function):
         BT = B * T
         chunk_t, n_chunks = _pick_bwd_chunk(BT)
         gk_part = torch.empty((n_chunks, G, 8, Dh), device=x_hat.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_read_stats_bwd_inplace[(n_chunks * G,)](
             x_hat, scale, kc, gex.contiguous(), grx.contiguous(), gsr.contiguous(), grhox.contiguous(),
             gx, gk_part, BT,
@@ -935,7 +937,8 @@ class _HighwayReadFn(torch.autograd.Function):
         axc = alpha_x0.float().contiguous()
         drc = dr.contiguous()
         u = torch.empty((R, B, T, G, Dh), device=x_hat.device, dtype=x0c.dtype)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_read_reduce_fwd[(B * T * G,)](
             x_hat, scale, x0c, rcc, axc, drc, u, B * T * G * Dh,
             G=G, DH=Dh, R=R, num_warps=nw,
@@ -958,7 +961,8 @@ class _HighwayReadFn(torch.autograd.Function):
         gdr = torch.empty_like(drc)
         grc_part = torch.empty((n_chunks, R, G, 8, Dh), device=x_hat.device, dtype=torch.float32)
         gax_part = torch.empty((n_chunks, R, G), device=x_hat.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_read_reduce_bwd_inplace[(n_chunks * G,)](
             x_hat, scale, x0c, rcc, axc, drc, gu.contiguous(),
             gx, box.gx0, gdr, grc_part, gax_part, BT, B * T * G * Dh,
@@ -978,7 +982,8 @@ class _HighwayWriteStatsFn(torch.autograd.Function):
         sy = torch.empty((B, T, G, 8), device=x_hat.device, dtype=torch.float32)
         rhog = torch.empty((B, T, G), device=x_hat.device, dtype=torch.float32)
         invy = torch.empty((B, T, G), device=x_hat.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_write_stats_fwd[(B * T * G,)](
             x_hat, scale, yc, kc, m, sy, rhog, invy,
             G=G, DH=Dh, INV_DH=1.0 / Dh, INV_SQRT_DH=Dh ** -0.5, num_warps=nw,
@@ -999,7 +1004,8 @@ class _HighwayWriteStatsFn(torch.autograd.Function):
         chunk_t, n_chunks = _pick_bwd_chunk(BT)
         gy = torch.empty_like(yc)
         gk_part = torch.empty((n_chunks, G, 8, Dh), device=x_hat.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_write_stats_bwd_inplace[(n_chunks * G,)](
             x_hat, scale, yc, kc, invy, gm.contiguous(), gsy.contiguous(), grhog.contiguous(),
             gx, gy, gk_part, BT,
@@ -1037,7 +1043,8 @@ class _HighwayBfWriteNextStatsFn(torch.autograd.Function):
         else:
             nex = nrx = nsr = nrhox = scale_out
 
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_bf_write_nextstats_fwd[(B * T * G,)](
             x_hat, scale_in, yc, postc, thc, g0c, wcc, nkc,
             xo_hat, scale_out, nex, nrx, nsr, nrhox,
@@ -1099,7 +1106,8 @@ class _HighwayBfWriteNextStatsFn(torch.autograd.Function):
         gth_part = torch.empty((n_chunks, G, 12), device=xo_hat.device, dtype=torch.float32)
         gg0_part = torch.empty((n_chunks, G, 8), device=xo_hat.device, dtype=torch.float32)
 
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_bf_write_nextstats_bwd[(n_chunks * G,)](
             xo_hat, scale_out, yc, postc, thc, g0c, wcc, nkc,
             go, gnex, gnrx, gnsr, gnrhox,
@@ -1131,7 +1139,8 @@ class _HighwayReadoutFn(torch.autograd.Function):
         B, T, G, _, Dh = x_hat.shape
         roc = readout_r.contiguous()
         out = torch.empty((B, T, G, Dh), device=x_hat.device, dtype=out_dtype)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_readout_fwd[(B * T * G,)](x_hat, scale, roc, out, G=G, DH=Dh, num_warps=nw)
         ctx.save_for_backward(x_hat, scale, roc)
         ctx.box = box
@@ -1148,7 +1157,8 @@ class _HighwayReadoutFn(torch.autograd.Function):
         chunk_t, n_chunks = _pick_bwd_chunk(BT)
         _, _, gx = box.next_bwd_buffers(x_hat, scale, ctx.out_dtype)
         gro_part = torch.empty((n_chunks, G, 8, Dh), device=x_hat.device, dtype=torch.float32)
-        nw = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 2.6-2.8x faster!)
+        nw = 1
         _hw_readout_bwd[(n_chunks * G,)](
             x_hat, scale, roc, gout.contiguous().view(B, T, G, Dh),
             gx, gro_part, BT, G=G, DH=Dh, CHUNK_T=chunk_t, num_warps=nw,

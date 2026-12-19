@@ -45,7 +45,7 @@ def can_use_cavity_triton(x: torch.Tensor, dh: int) -> bool:
 
 
 def _pick_bwd_chunk(bt: int) -> tuple[int, int]:
-    chunk_t = 128 if bt >= 512 else (64 if bt >= 256 else max(1, bt))
+    chunk_t = 64 if bt >= 256 else max(1, bt)
     return chunk_t, (bt + chunk_t - 1) // chunk_t
 
 
@@ -714,7 +714,8 @@ class _CavityStepFn(torch.autograd.Function):
         u_out = torch.empty((R, B, T, G, Dh), device=hc.device, dtype=hc.dtype)
         ctrl_out = torch.empty((B, T, G, C_DIM), device=hc.device, dtype=torch.float32)
 
-        num_warps = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 3-5.6x faster!)
+        num_warps = 1
         _bfv4_cavity_fwd_kernel[(BT * G,)](
             m_hat_in, scale_in, hc, x0c, dlc,
             csc, cdc, wgc, axc,
@@ -774,7 +775,8 @@ class _CavityStepFn(torch.autograd.Function):
         chunk_t, n_chunks = _pick_bwd_chunk(BT)
         dalpha_part = torch.empty((n_chunks, R, G), device=dlc.device, dtype=torch.float32)
 
-        num_warps = 4 if Dh == 128 else 2
+        # Single-warp (num_warps=1) keeps all tl.sum reductions in warp shuffles (0 bar.sync; 3-5.6x faster!)
+        num_warps = 1
         _bfv4_cavity_bwd_kernel[(n_chunks * G,)](
             m_hat_out, scale_out, x0c, dlc, ctrl_out, wgc, axc,
             dm_out, dh_n, du_c,

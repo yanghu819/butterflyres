@@ -57,7 +57,12 @@ ButterflyRes already computes per-`(b, t, g)` RMS inverse `inv_x`. Packing the r
 ### 3.2 Simultaneous In-Place Lie-Algebra Unrotation + Zero `aten::add`
 For any 2×2 Givens factor $(u', v') = (u c - v s,\; u s + v c)$, the Lie-algebra identity $\partial u'/\partial\theta = -v'$, $\partial v'/\partial\theta = +u'$ yields:
 $$g_{\theta_k} = \sum_d (g_{v'} u' - g_{u'} v')$$
-allowing simultaneous backward + exact inverse state recovery $(u', v') \mapsto (u, v)$ in **HALF the rotations** (`12` vs `24` for `SO(8)`; `4` vs `8` for `SO(4)`) using **ONLY `XO_HAT`** (never loading `X_in`), `num_warps=2` (`Dh=64`) / `num_warps=4` (`Dh=128`) → **`50–100%` SM occupancy** (vs `14%` in v1) and **in-place `GX`/`GX0` accumulation** (eliminating `111 GB/micro` of PyTorch `aten::add` traffic!).
+allowing simultaneous backward + exact inverse state recovery $(u', v') \mapsto (u, v)$ in **HALF the rotations** (`12` vs `24` for `SO(8)`; `4` vs `8` for `SO(4)`) using **ONLY `XO_HAT`** (never loading `X_in`) and **in-place `GX`/`GX0` accumulation** (eliminating `111 GB/micro` of PyTorch `aten::add` traffic!).
+
+### 3.3 Critical Hopper/Blackwell Triton Rule: Single-Warp (`num_warps=1`) Beats Multi-Warp by `2.6×–5.6×`!
+Empirically profiled on H200 SXM (`Triton 3.5.1`, `B=8, T=2048`): because Butterfly kernels execute `12–35` inner-product `tl.sum(..., axis=0)` reductions per token, setting `num_warps > 1` forces Triton to emit shared-memory round-trips + `__syncthreads()` (`bar.sync`) on **every** `tl.sum`. Keeping **`num_warps=1`** keeps every reduction 100% inside intra-warp `shfl.sync` registers:
+- **`v4_cavity` (`Dh=128, R=3`)**: `nw=1` cuts `fwd` **`3.07×`** (`3.69 → 1.20 ms`) and `bwd` **`5.59×`** (`11.27 → 2.01 ms`, `2.22×` faster than `v1_bwd`!)
+- **`v4_highway` (`Dh=64, S=8`)**: `nw=1` cuts `fwd` **`2.55×`** (`5.14 → 2.02 ms`) and `bwd` **`2.76×`** (`13.93 → 5.05 ms`)!
 
 ---
 
