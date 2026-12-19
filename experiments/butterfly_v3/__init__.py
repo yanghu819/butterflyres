@@ -130,40 +130,54 @@ class ButterflyAttnO(nn.Module):
 
 
 class ButterflyRoPEBank(nn.Module):
-    """Uncaged low-rank content-adaptive SO(2) Butterfly-RoPE for the top-K deep layers."""
+    """GQA-safe, RoPE-commuting low-rank content-adaptive SO(2) Butterfly-RoPE for top-K deep layers.
 
-    def __init__(self, width: int, n_head: int, head_dim: int, n_active: int, rank: int = 16):
+    Rotates exact RoPE 2D planes (j, j + Dh//2) for the lower-frequency half j in [Dh//4, Dh//2),
+    preserving exact commutativity with apply_rotary_emb: R(phi) R(-m*omega) = R(phi - m*omega).
+    """
+
+    def __init__(self, width: int, n_head: int, n_kv_head: int, head_dim: int, n_active: int, rank: int = 16):
         super().__init__()
         self.width = int(width)
         self.n_head = int(n_head)
+        self.n_kv_head = int(n_kv_head)
         self.head_dim = int(head_dim)
         self.n_active = int(n_active)
         self.rank = int(rank)
-        self.pairs = self.head_dim // 4  # rotate lower-frequency half (Dh/2 -> Dh/4 pairs)
+        self.pairs = self.head_dim // 4  # lower-frequency half of the Dh//2 RoPE 2D planes
         self.W1 = nn.Parameter(torch.empty(self.n_active, self.rank, self.width))
-        self.W2 = nn.Parameter(torch.empty(self.n_active, 2 * self.n_head * self.pairs, self.rank))
+        self.W2_q = nn.Parameter(torch.empty(self.n_active, self.n_head * self.pairs, self.rank))
+        self.W2_k = nn.Parameter(torch.empty(self.n_active, self.n_kv_head * self.pairs, self.rank))
 
     @torch.no_grad()
     def reset_parameters(self) -> None:
         if self.W1.device.type == "meta":
             return
         nn.init.normal_(self.W1, std=self.width ** -0.5)
-        self.W2.zero_()
+        self.W2_q.zero_()
+        self.W2_k.zero_()
 
-    def apply(self, slot: int, x_ctx: torch.Tensor, q: torch.Tensor, k: torch.Tensor):
+    def apply(self, slot: int, xq: torch.Tensor, xk: torch.Tensor, q: torch.Tensor, k: torch.Tensor):
         B, T, H, Dh = q.shape
-        h = silu_rmsnorm(F.linear(x_ctx, self.W1[slot].to(x_ctx.dtype)), eps=1e-6)
-        ang = (torch.tanh(F.linear(h, self.W2[slot].to(x_ctx.dtype)).float() * (self.rank ** -0.5))).view(
-            B, T, 2, H, self.pairs
+        H_kv = k.shape[2]
+        w1 = self.W1[slot].to(xq.dtype)
+        hq = silu_rmsnorm(F.linear(xq, w1), eps=1e-6)
+        hk = silu_rmsnorm(F.linear(xk, w1), eps=1e-6)
+        scale = self.rank ** -0.5
+        ang_q = (3.14159265 * torch.tanh(F.linear(hq, self.W2_q[slot].to(xq.dtype)).float() * (scale / 3.14159265))).view(
+            B, T, H, self.pairs
         )
-        cq, sq = torch.cos(ang[:, :, 0]).to(q.dtype), torch.sin(ang[:, :, 0]).to(q.dtype)
-        ck, sk = torch.cos(ang[:, :, 1]).to(k.dtype), torch.sin(ang[:, :, 1]).to(k.dtype)
+        ang_k = (3.14159265 * torch.tanh(F.linear(hk, self.W2_k[slot].to(xk.dtype)).float() * (scale / 3.14159265))).view(
+            B, T, H_kv, self.pairs
+        )
+        cq, sq = torch.cos(ang_q).to(q.dtype), torch.sin(ang_q).to(q.dtype)
+        ck, sk = torch.cos(ang_k).to(k.dtype), torch.sin(ang_k).to(k.dtype)
         half_d = Dh // 2
         p = self.pairs
-        q1, q2 = q[..., half_d : half_d + p], q[..., half_d + p :]
-        q = torch.cat((q[..., :half_d], cq * q1 - sq * q2, sq * q1 + cq * q2), dim=-1)
-        k1, k2 = k[..., half_d : half_d + p], k[..., half_d + p :]
-        k = torch.cat((k[..., :half_d], ck * k1 - sk * k2, sk * k1 + ck * k2), dim=-1)
+        q1, q2 = q[..., half_d - p : half_d], q[..., Dh - p :]
+        q = torch.cat((q[..., : half_d - p], cq * q1 - sq * q2, q[..., half_d : Dh - p], sq * q1 + cq * q2), dim=-1)
+        k1, k2 = k[..., half_d - p : half_d], k[..., Dh - p :]
+        k = torch.cat((k[..., : half_d - p], ck * k1 - sk * k2, k[..., half_d : Dh - p], sk * k1 + ck * k2), dim=-1)
         return q, k
 
 
@@ -325,7 +339,14 @@ class ButterflyV3Model(ReferenceLM):
         # [0] attn_o, [1] rope_bank, ([2] temporal_seed if use_temporal), *sublayers, [-1] readout
         modules = [
             ButterflyAttnO(config.n_layer, config.n_head, stages=bfo_stages),
-            ButterflyRoPEBank(config.width, config.n_head, head_dim, n_active=max(1, rope_layers), rank=rope_rank),
+            ButterflyRoPEBank(
+                config.width,
+                config.n_head,
+                getattr(config, "n_kv_head", config.n_head),
+                head_dim,
+                n_active=max(1, rope_layers),
+                rank=rope_rank,
+            ),
         ]
         self._has_rope = rope_layers > 0
         if self.use_temporal:
@@ -352,7 +373,7 @@ class ButterflyV3Model(ReferenceLM):
         cos, sin = self.cos[:, :T], self.sin[:, :T]
         q, k = apply_rotary_emb(q, cos, sin), apply_rotary_emb(k, cos, sin)
         if self._has_rope and physical >= self.rope_start_layer:
-            q, k = self.residual_maps[1].apply(physical - self.rope_start_layer, xq, q, k)
+            q, k = self.residual_maps[1].apply(physical - self.rope_start_layer, xq, xk, q, k)
         q, k = norm(q) * 1.2, norm(k) * 1.2
         y = flash_attn.flash_attn_func(q, k, v, causal=True, window_size=window)
         wo_fused = self.residual_maps[0].fuse_weight(physical, attn.c_proj.weight)

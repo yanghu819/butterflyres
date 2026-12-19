@@ -1,0 +1,31 @@
+{
+  "name": "butterfly_v4_cavity",
+  "family": "residual",
+  "title": "CleanButterflyRes v4-Cavity: 1-Kernel Reversible Contractive Geo-SO(4) Cavity + Multi-Role Readout",
+  "options": {
+    "streams": 4,
+    "groups": 12,
+    "attn_roles": 3,
+    "wy_rank": 32,
+    "temporal_size": 3,
+    "anchor_every": 8,
+    "c_d": 0.5,
+    "theta_scale": 0.25
+  },
+  "debug_options": {
+    "streams": 4,
+    "groups": 4,
+    "attn_roles": 3,
+    "wy_rank": 8,
+    "temporal_size": 3,
+    "anchor_every": 4,
+    "c_d": 0.5,
+    "theta_scale": 0.25
+  },
+  "shell": {
+    "layers": 26,
+    "mlp_width": 4864,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}

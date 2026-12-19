@@ -106,7 +106,8 @@ butterflyres/
 ├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
 ├── REPRODUCE.md                      # End-to-end reproduction & checkpoint verification guide
 ├── EXPERIMENTS.md                    # Complete chronological experiment & ablation log
-├── experiments/                      # Ongoing next-generation research (butterfly_hydra, butterfly_v2, butterfly_canon)
+├── SCALING_PLAYBOOK.md               # Multi-T (1T-10T, 7B-70B-MoE) stability, reversible Triton & distributed spec
+├── experiments/                      # Next-gen Scalable ButterflyRes R&D (v2, v3, v4_cavity, v4_highway, hydra)
 └── overleaf/                         # Archived prior notes (non-formal, kept strictly separate)
 ```
 
@@ -115,7 +116,10 @@ butterflyres/
 ## Ongoing Follow-Up Research *(In-Progress, Non-Final)*
 
 - **`butterfly_hydra`** ([`experiments/butterfly_hydra/`](experiments/butterfly_hydra/), [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra)): Combines `ButterflyRes` $\mathrm{SO}(8)$ working memory with subspace n-gram memory and fused Triton Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at **CORE #4 (`step 32,000 / 46,875`)**: **`val_bpb = 0.694499`** (`-0.00486` vs `#1` `butterfly_res`), **`CORE-22 = 33.10%`** (`+0.84 pp` vs `#1` `butterfly_res`), `checkpoint_00032000` backed up on ModelScope (`b026b74c`).
-- **`butterfly_v2`** ([`experiments/butterfly_v2/`](experiments/butterfly_v2/)): Pure-residual "Temporal ButterflyRes" (`26L / FFN 4736`, `+0.038%` FLOPs, zero n-gram tables, fused Triton `SiLU+RMSNorm` router) — CPU-verified, pending GPU parity & scaling.
+- **`butterfly_v2` & `butterfly_v3` / `v3_pure`** ([`experiments/butterfly_v2/`](experiments/butterfly_v2/), [`experiments/butterfly_v3/`](experiments/butterfly_v3/), [`experiments/butterfly_v3_pure/`](experiments/butterfly_v3_pure/)): Pure-residual Temporal $\mathrm{SO}(8)$ (`26L / FFN 4736`, `+0.038%` FLOPs, live `--formal` benchmarking on 8×H200) and Triple-Orthogonal extensions (`theta_0` + All-L $\mathrm{SO}(H)$ Butterfly-O + GQA-safe RoPE-commuting Butterfly-RoPE; `+0.074%` / `+0.913%` FLOPs).
+- **Scalable Multi-Trillion-Token `butterfly_v4` Family** ([`SCALING_PLAYBOOK.md`](SCALING_PLAYBOOK.md)): Synthesizing `butterfly_res` (49B `#1`) with `CleanButterflyRes BC-10` ([`yanghu819/butterfly-loop`](https://github.com/yanghu819/butterfly-loop)) across two GPU-verified, iso-FLOP calibrated reversible paradigms:
+  - **`butterfly_v4_cavity`** ([`experiments/butterfly_v4_cavity/`](experiments/butterfly_v4_cavity/), `26L / FFN 4864`, `+0.0155%` FLOPs): 1-kernel fused Group-Scaled FP16 Reversible Contractive Geo-$\mathrm{SO}(4)$ side cavity ($\gamma = \exp(-c_d\sigma(-a))$, Quarter-Turn Clock, $(\psi_1,\psi_2)$ depth basis, `BC-10E+H` controller, 3-role Q/K/V readout, strictly-past 3-tap mix) — **26L/52-sublayer reversible parity `min_cos = 0.999989`**, `causality = 0.0`, `0.000%` TP/SP comm (`attn_roles=1`).
+  - **`butterfly_v4_highway`** ([`experiments/butterfly_v4_highway/`](experiments/butterfly_v4_highway/), `26L / FFN 4736`, `+0.310%` FLOPs): Group-Scaled FP16 Reversible Lie-Algebra 12-rot $\mathrm{SO}(8)$ highway + bounded Lie-group carry $\exp(c_g\tanh((g_0+g)/c_g))$ + zero-load router blind-spot fixes (`r_x, rho_x, rho_g`) + $x_0$-anchor + in-place `GX/GX0` (eliminating `111 GB/micro` `aten::add`) — **26L/52-sublayer reversible parity `min_cos = 0.999633`**, `causality = 0.0`.
 
 ---
 
