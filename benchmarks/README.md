@@ -82,13 +82,13 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 | `05p` *(+ `bf_lr=5e-3, bf_wd=0.35`, `wd=1.30`, `drop=0.05`)* | `s42` | `3.176791` | `3.174675` | `3.4397 / 3.2497 / 3.2445 / 3.2457` | `3.183583` | **`57.13 m`** | `54.14 GiB` |
 | `05t` *(WD sweep `wd=1.33`, `drop=0.05`)* | `s42` | `3.177249` | `3.175119` | `3.4443 / 3.2506 / 3.2436 / 3.2431` | `3.183476` | `57.46 m` | `54.14 GiB` |
 | `05x` *(WD sweep `wd=1.24`, `drop=0.05`)* | `s42` | `3.178043` | `3.175966` | **`3.4369`** `/ 3.2510 / 3.2452 / 3.2510` | `3.185562` | `57.38 m` | `54.14 GiB` |
+| `05ab` *(SWA WD sweep `swa_wd_high=1.65`, `drop=0.05`)* | `s42` | `3.177725` | `3.175599` | `3.4405 / 3.2523 / 3.2447 / 3.2437` | `3.184238` | `57.41 m` | `54.14 GiB` |
 | `05v` *(Dropout sweep `drop=0.065`, `wd=1.30`)* | `s42` | `3.179109` | `3.177001` | `3.4430 / 3.2553 / 3.2450 / 3.2421` | `3.185763` | `57.79 m` | `54.14 GiB` |
 | **`05z` (`SO(14)` + `L27/L29 BF-RoPE` + `drop=0.035` + `Exact12`)** | **`s42`** | **`3.175687`** *(`-0.0073` WR #21, `-0.0010` PR #104!)* | **`3.173557`** | `3.4379 /` **`3.2496`** `/ 3.2436 / 3.2481` | **`3.182976`** | **`57.80 m`** | **`54.14 GiB`** (`55,444 MiB`) |
 
 - **Audited Ablation Laws (iso-step `2,075`, `seed=42`, `Exact12`)**:
   - **Butterfly-RoPE Layer Count**: `0` L-layers (`05h`: `3.177435`) → `1` L-layer `L29` (`05l`: `3.176899`) → **`2` L-layers `L27+L29` (`05o/05p`: `3.176791`)** → `6` non-dupe L-layers (`05r`: `3.177325`, slight over-param) — `L27+L29` is the exact sweet spot!
-  - **Dropout Sweep**: `0.065` (`05v`: `3.179109`) → `0.050` (`05p`: `3.176791`) → **`0.035` (`05z`: `3.175687`, `-0.001104` gain, first sub-`3.176` UNMASKED & first sub-`3.183` Min-3!)**.
-  - **Decoupled Pre-SWA vs SWA WD Insight**: `05x` (`wd=1.24`) beat `05p` on all 8 pre-SWA members (`Ep8 = 3.4369`) while `05g` (`SWA peak WD 2.07`) beat `05z` on `Ep11` (`3.2410` vs `3.2481`) — active runs (`05ab/05ad/05ae`) test `--swa-wd-high 1.65–1.72` with `dropout=0.035/0.020` to push `< 3.1745` UNMASKED!
+  - **Regularization vs. Trajectory Ensemble Diversity Law**: Under `Exact12`, over-regularization improves single-checkpoint `Ep11` (`05v drop=0.065: 3.2421`; `05ab swa_wd_high=1.65: 3.2437`) but **collapses cross-epoch diversity**, hurting the ensemble (`3.1791` and `3.1777`). Lowering dropout (`0.065 -> 0.050 -> 0.035`) monotonically boosts `Exact12` (`3.179109 -> 3.176791 -> 3.175687`, `-0.00342` total gain, first sub-`3.176` UNMASKED & first sub-`3.183` Min-3!).
 - Code & H100 script: [`slowrun/train_butterfly_sota_1h.py`](slowrun/train_butterfly_sota_1h.py) · [`slowrun/run_h100_1h.sh`](slowrun/run_h100_1h.sh).
 
 ---

@@ -149,4 +149,5 @@ SEED=42 ./benchmarks/slowrun/run_h100_1h.sh
 2. **Always set `STAGE2_LAST_FULL=1` (or `STAGE_PRESET=bs32`) on Track 2** — leaving sampled softmax `P=24576` on until the batch taper costs `+0.028` nats.
 3. **Never drop `max_train_steps=3040` / `wd_phase2_epoch=8` / `iteration_transition_ratio=0.30` on Slowrun Tiny** — shifting the `2×` transition breaks Epoch 11 generalization (`3.282` vs `3.271`).
 4. **Never leave `bf_wd=0` dynamic token-conditioned MLPs on 1.44B Slowrun 1h**, and **always guard `dupe-layers` replay passes with `is_replay=True`** so `SO(2)` residual/skip rotations are not triple-applied at step 1132.
-5. **Always set `SLOWRUN_CKPT_ROOT=/dev/shm/slowrun_ckpts`** — repeated 1.44B / 317M checkpoint saves rapidly fill small cloud root volumes.
+5. **Do not over-regularize `Exact12` trajectory ensembles on Slowrun 1h** — raising `--dropout` (`0.065`: `3.1791`) or `--swa-wd-high` (`1.65`: `3.1777`) improves single-checkpoint `Ep11` but collapses cross-epoch diversity; keep `--weight-decay 1.30 --swa-wd-high 1.50 --dropout 0.035` (`3.175687`).
+6. **Always set `SLOWRUN_CKPT_ROOT=/dev/shm/slowrun_ckpts`** — repeated 1.44B / 317M checkpoint saves rapidly fill small cloud root volumes.
