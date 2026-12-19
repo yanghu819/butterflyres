@@ -68,6 +68,9 @@ parser.add_argument("--input_val_bin", type=str, default=None)
 parser.add_argument("--output_json", type=str, default=None)
 parser.add_argument("--wandb_group", type=str, default=None)
 parser.add_argument("--dropout", type=float, default=0.05)   # 0.1 in entry 20
+parser.add_argument("--dropout-dupe", type=float, default=-1.0, help="Optional dropout override starting at dupe-layers epoch (-1=keep --dropout)")
+parser.add_argument("--dropout-swa", type=float, default=-1.0, help="Optional dropout override starting at SWA start epoch (-1=keep current)")
+parser.add_argument("--dropout-ep11", type=float, default=-1.0, help="Optional dropout override for final epoch (-1=keep current)")
 parser.add_argument("--dupe-start-epoch", type=int, default=7,
                     help="Epoch to enable layer duplication")
 parser.add_argument("--dupe-layers-start", type=int, default=15,
@@ -133,7 +136,7 @@ parser.add_argument("--use-fp8-attn", type=int, default=0, help="Enable Hopper F
 parser.add_argument("--doc-seed-offset", type=int, default=0, help="Seed offset for document/batch shuffling")
 parser.add_argument("--save-ens-logprobs", type=str, default="", help="Prefix path to save per-rank ensemble log-probs")
 parser.add_argument("--trajectory-ensemble", type=int, default=1, help="Enable Peak/Min/Cycle/Window Trajectory Probability Ensemble (0/1)")
-parser.add_argument("--traj-mode", type=str, default="legacy14", choices=["legacy14", "exact12", "exact13"], help="Trajectory ensemble tracker mode")
+parser.add_argument("--traj-mode", type=str, default="legacy14", choices=["legacy14", "exact12", "exact13", "exact17"], help="Trajectory ensemble tracker mode")
 parser.add_argument("--use-canon-mask", type=int, default=1, help="Also report exact GPT-2 BPE canonical-masked val loss")
 args = parser.parse_args()
 
@@ -385,6 +388,24 @@ class CausalSelfAttention(nn.Module):
             a3, b3 = R[:half_h], R[half_h:]
             R = torch.cat((c3[:, None] * a3 + s3[:, None] * b3,
                            -s3[:, None] * a3 + c3[:, None] * b3), dim=0)
+        if self.bf_o_stages >= 4:
+            # Stage 4: disjoint stride-2 butterfly pairs across 4-head blocks (exact SO(H) for any even H)
+            c4, s4 = c[3 * half_h:4 * half_h], s[3 * half_h:4 * half_h]
+            idx_a, idx_b = [], []
+            for base in range(0, H_o, 4):
+                if base + 3 < H_o:
+                    idx_a.extend([base, base + 1])
+                    idx_b.extend([base + 2, base + 3])
+                elif base + 1 < H_o:
+                    idx_a.append(base)
+                    idx_b.append(base + 1)
+            ia = torch.tensor(idx_a, device=R.device, dtype=torch.long)
+            ib = torch.tensor(idx_b, device=R.device, dtype=torch.long)
+            a4, b4 = R[ia], R[ib]
+            R_new = R.clone()
+            R_new[ia] = c4[:, None] * a4 + s4[:, None] * b4
+            R_new[ib] = -s4[:, None] * a4 + c4[:, None] * b4
+            R = R_new
         return R.to(dtype)
 
     def forward(self, x, ve, cos_sin, window_size, xsa_alpha=None):
@@ -1531,11 +1552,12 @@ late_checkpoint_paths = []  # paths to saved epoch checkpoints for logit averagi
 # Zero-overhead GPU-sharded Trajectory Tracker (legacy14 or exact12)
 class Exact12Tracker:
     """Exact every-step FP32 GPU-sharded trajectory tracker for 12 closed-form ensemble members."""
-    def __init__(self, params, rank, world_size, device, num_iterations, num_epochs):
+    def __init__(self, params, rank, world_size, device, num_iterations, num_epochs, track_swa_cycles=False):
         self.params = list(params)
         self.rank = rank
         self.ws = world_size
         self.device = device
+        self.track_swa_cycles = bool(track_swa_cycles)
         sizes = [p.numel() for p in self.params]
         self.total = sum(sizes)
         self.chunk = (self.total + world_size - 1) // world_size
@@ -1556,6 +1578,9 @@ class Exact12Tracker:
         self.e9 = int(round(9 * spe))
         self.e10 = int(round(10 * spe))
         self.e11 = int(num_iterations)
+        self.e9_tr = self.e8 + int(round(0.60 * (self.e9 - self.e8)))
+        self.e10_tr = self.e9 + int(round(0.60 * (self.e10 - self.e9)))
+        self.e11_tr = self.e10 + int(round(0.60 * (self.e11 - self.e10)))
         self.live = torch.zeros(self.chunk, dtype=torch.float32, device=device)
         self.ema61 = None
         self.ema121 = None
@@ -1569,6 +1594,10 @@ class Exact12Tracker:
         self.cnt_ep8_full = 0
         self.avg_last_cyc = None
         self.cnt_last_cyc = 0
+        self.avg_swa_cyc = None
+        self.cnt_swa_cyc = 0
+        self.avg_swa_tr = None
+        self.cnt_swa_tr = 0
         self.archived = {}
 
     @torch.no_grad()
@@ -1588,9 +1617,11 @@ class Exact12Tracker:
         need_ep7_full = (self.e6 < t <= self.e7)
         need_ep7_half = (self.e7_half < t <= self.e7)
         need_ep8_full = (self.e7 < t <= self.e8)
+        need_swa_cyc = self.track_swa_cycles and (self.e8 < t <= self.e10)
+        need_swa_tr = self.track_swa_cycles and ((self.e9_tr < t <= self.e9) or (self.e10_tr < t <= self.e10) or (self.e11_tr < t <= self.e11))
         need_last_cyc = (self.e10 < t <= self.e11)
         need_snap = t in (self.e7, self.e8, self.e9, self.e10, self.e11)
-        if not (need_ema61 or need_ema121 or need_ep7_full or need_ep7_half or need_ep8_full or need_last_cyc or need_snap):
+        if not (need_ema61 or need_ema121 or need_ep7_full or need_ep7_half or need_ep8_full or need_swa_cyc or need_swa_tr or need_last_cyc or need_snap):
             return
         self._read_live()
         if need_ema61:
@@ -1625,6 +1656,18 @@ class Exact12Tracker:
             else:
                 self.avg_ep8_full.add_(self.live)
             self.cnt_ep8_full += 1
+        if need_swa_cyc:
+            if self.avg_swa_cyc is None:
+                self.avg_swa_cyc = self.live.clone()
+            else:
+                self.avg_swa_cyc.add_(self.live)
+            self.cnt_swa_cyc += 1
+        if need_swa_tr:
+            if self.avg_swa_tr is None:
+                self.avg_swa_tr = self.live.clone()
+            else:
+                self.avg_swa_tr.add_(self.live)
+            self.cnt_swa_tr += 1
         if need_last_cyc:
             if self.avg_last_cyc is None:
                 self.avg_last_cyc = self.live.clone()
@@ -1657,13 +1700,33 @@ class Exact12Tracker:
                 self.ema61 = None
         elif t == self.e9:
             self._archive_cpu("ep9_snap", self.live)
+            if self.avg_swa_cyc is not None and self.cnt_swa_cyc > 0:
+                self._archive_cpu("avg_ep9_cycle", self.avg_swa_cyc / float(self.cnt_swa_cyc))
+                self.avg_swa_cyc = None
+                self.cnt_swa_cyc = 0
+            if self.avg_swa_tr is not None and self.cnt_swa_tr > 0:
+                self._archive_cpu("trough_ep9", self.avg_swa_tr / float(self.cnt_swa_tr))
+                self.avg_swa_tr = None
+                self.cnt_swa_tr = 0
         elif t == self.e10:
             self._archive_cpu("ep10_snap", self.live)
+            if self.avg_swa_cyc is not None and self.cnt_swa_cyc > 0:
+                self._archive_cpu("avg_ep10_cycle", self.avg_swa_cyc / float(self.cnt_swa_cyc))
+                self.avg_swa_cyc = None
+                self.cnt_swa_cyc = 0
+            if self.avg_swa_tr is not None and self.cnt_swa_tr > 0:
+                self._archive_cpu("trough_ep10", self.avg_swa_tr / float(self.cnt_swa_tr))
+                self.avg_swa_tr = None
+                self.cnt_swa_tr = 0
         elif t == self.e11:
             self._archive_cpu("ep11_snap", self.live)
             if self.avg_last_cyc is not None and self.cnt_last_cyc > 0:
                 self._archive_cpu("avg_last_cycle", self.avg_last_cyc / float(self.cnt_last_cyc))
                 self.avg_last_cyc = None
+            if self.avg_swa_tr is not None and self.cnt_swa_tr > 0:
+                self._archive_cpu("trough_ep11", self.avg_swa_tr / float(self.cnt_swa_tr))
+                self.avg_swa_tr = None
+                self.cnt_swa_tr = 0
 
     @torch.no_grad()
     def finalize_post_loop(self):
@@ -1672,8 +1735,11 @@ class Exact12Tracker:
         if "avg_last_cycle" not in self.archived and self.avg_last_cyc is not None and self.cnt_last_cyc > 0:
             self._archive_cpu("avg_last_cycle", self.avg_last_cyc / float(self.cnt_last_cyc))
             self.avg_last_cyc = None
+        if "trough_ep11" not in self.archived and self.avg_swa_tr is not None and self.cnt_swa_tr > 0:
+            self._archive_cpu("trough_ep11", self.avg_swa_tr / float(self.cnt_swa_tr))
+            self.avg_swa_tr = None
         self.live = None
-        self.ema61 = self.ema121 = self.avg_ep7_full = self.avg_ep7_half = self.avg_ep8_full = self.avg_last_cyc = None
+        self.ema61 = self.ema121 = self.avg_ep7_full = self.avg_ep7_half = self.avg_ep8_full = self.avg_last_cyc = self.avg_swa_cyc = self.avg_swa_tr = None
 
     @torch.no_grad()
     def load_member(self, name):
@@ -1718,8 +1784,8 @@ class Exact12Tracker:
         del shard_gpu, full
 
 _exact12_tracker = None
-if args.trajectory_ensemble and args.traj_mode in ("exact12", "exact13") and not args.eval_logit_avg:
-    _exact12_tracker = Exact12Tracker(orig_model.parameters(), ddp_rank, ddp_world_size, device, num_iterations, args.num_epochs)
+if args.trajectory_ensemble and args.traj_mode in ("exact12", "exact13", "exact17") and not args.eval_logit_avg:
+    _exact12_tracker = Exact12Tracker(orig_model.parameters(), ddp_rank, ddp_world_size, device, num_iterations, args.num_epochs, track_swa_cycles=(args.traj_mode == "exact17"))
     print0(f"Exact12 tracker initialized: chunk={_exact12_tracker.chunk:,} ({_exact12_tracker.chunk * 4 / 1e9:.2f} GB/buffer), "
            f"boundaries e6={_exact12_tracker.e6}, e7_half={_exact12_tracker.e7_half}, e7={_exact12_tracker.e7}, "
            f"e8={_exact12_tracker.e8}, e9={_exact12_tracker.e9}, e10={_exact12_tracker.e10}, e11={_exact12_tracker.e11}")
@@ -1849,17 +1915,42 @@ else:
     model.train()
 
 _sched_dupe_step = int(round((args.dupe_start_epoch - 1) * steps_per_epoch))
+_sched_swa_step = int(round(_swa_start_step)) if _swa_start_step >= 0 else -1
+_sched_final_ep_step = int(round((args.num_epochs - 1) * steps_per_epoch))
 _sched_epoch_ends = {int(round(e * steps_per_epoch)): e for e in range(1, args.num_epochs + 1)}
+_swa_drop_applied = False
+_ep11_drop_applied = False
+
+def _set_model_dropout(m, p_val):
+    cnt = 0
+    for mod in m.modules():
+        if isinstance(mod, nn.Dropout):
+            mod.p = float(p_val)
+            cnt += 1
+    return cnt
 
 while not args.eval_logit_avg and (step < num_iterations if args.align_epochs else current_epoch <= args.num_epochs):
     if not dupe_active and (step >= _sched_dupe_step if args.align_epochs else current_epoch >= args.dupe_start_epoch):
         print0(f"\n=== Enabling dupe-layers at epoch {args.dupe_start_epoch} (step {step}) ===")
         orig_model.set_dupe_layers(args.dupe_layers_start, args.dupe_layers_end, args.dupe_loops)
+        if args.dropout_dupe >= 0.0:
+            n_d = _set_model_dropout(orig_model, args.dropout_dupe)
+            print0(f"=== Progressive dropout (dupe start): set {n_d} Dropout modules to p={args.dropout_dupe} ===")
         model = torch.compile(orig_model, dynamic=False)
         # model = orig_model # replace compile with this line for eager mode
         dupe_active = True
         timing_start_step = step + 4  # skip dupe recompile + 3 warmup steps
         gc.enable(); gc.collect()
+    if not _swa_drop_applied and args.dropout_swa >= 0.0 and _sched_swa_step >= 0 and step >= _sched_swa_step:
+        n_d = _set_model_dropout(orig_model, args.dropout_swa)
+        print0(f"\n=== Progressive dropout (SWA start, step {step}): set {n_d} Dropout modules to p={args.dropout_swa} ===")
+        model = torch.compile(orig_model, dynamic=False)
+        _swa_drop_applied = True
+    if not _ep11_drop_applied and args.dropout_ep11 >= 0.0 and step >= _sched_final_ep_step:
+        n_d = _set_model_dropout(orig_model, args.dropout_ep11)
+        print0(f"\n=== Progressive dropout (final epoch, step {step}): set {n_d} Dropout modules to p={args.dropout_ep11} ===")
+        model = torch.compile(orig_model, dynamic=False)
+        _ep11_drop_applied = True
 
     # Training step
     synchronize()
@@ -2060,7 +2151,28 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
         ("ema61_ep8",      0.0240),
         ("avg_last_cycle", 0.1071),
     ]
-    if args.traj_mode == "exact13":
+    if args.traj_mode == "exact17":
+        # Pre-committed symmetric prior adding full SWA cycle & bottom-40% trough centroids across all 3 SWA cycles (Ep9/10/11)
+        EXACT_SPECS = [
+            ("ep7_snap",       0.0100),
+            ("ep8_snap",       0.0200),
+            ("ep9_snap",       0.1250),
+            ("ep10_snap",      0.1350),
+            ("ep11_snap",      0.1600),
+            ("avg_ep7_half",   0.0180),
+            ("avg_ep7_full",   0.0170),
+            ("ema61_ep7",      0.0110),
+            ("ema121_ep7",     0.0080),
+            ("avg_ep8_full",   0.0320),
+            ("ema61_ep8",      0.0200),
+            ("avg_ep9_cycle",  0.0640),
+            ("avg_ep10_cycle", 0.0750),
+            ("avg_last_cycle", 0.0850),
+            ("trough_ep9",     0.0650),
+            ("trough_ep10",    0.0750),
+            ("trough_ep11",    0.0800),
+        ]
+    elif args.traj_mode == "exact13":
         # Fixed prior: blend 6.5% norm-preserved minima_swa_dec (~3.210 single-weight) alongside Exact12
         EXACT_SPECS = [
             ("ep7_snap",       0.0119),
@@ -2152,7 +2264,7 @@ if args.trajectory_ensemble and not args.eval_logit_avg and _exact12_tracker is 
         print0(f"  member [{mi+1:02d}/{n_members:02d}] {mname:15s} (w={w_m:.4f}) | Val Loss: {m_loss:.6f}")
         cat_lp = cat_lp_raw + math.log(w_m)
         log_p_ens = cat_lp if log_p_ens is None else torch.logaddexp(log_p_ens, cat_lp)
-        if args.traj_mode == "exact13" and mname in w12_map:
+        if args.traj_mode in ("exact13", "exact17") and mname in w12_map:
             lp12 = cat_lp_raw + math.log(w12_map[mname])
             log_p_ens12 = lp12 if log_p_ens12 is None else torch.logaddexp(log_p_ens12, lp12)
         if mname in min3_wt_map:
