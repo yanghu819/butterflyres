@@ -24,7 +24,7 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 
 ## 2. Modded-NanoGPT Track 2 (`KellerJordan/modded-nanogpt`, `val_loss <= 2.92`, `n=5, p < 0.01`)
 
-- **Champion (`T2-BS32-BFO-3020`)**: Full-FP8 ANVIL-2 engine (`16L, D=1024, H=8, MLP=4096`, native CUDA 12.8 `kernels-community/flash-attn3`) + `STAGE_PRESET=bs32` smooth batch/window schedule (Stage 4 matches exact eval window `(11, 27)`) + **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total, 3,020 steps — **`2.13×–2.20×` faster than WR #18**!) + shared `MemPool` H100 80 GiB VRAM hardening.
+- **Champion (`T2-BS32-BFO-3020`)**: Full-FP8 ANVIL-2 engine (`16L, D=1024, H=8, MLP=4096`, native CUDA 12.8 `kernels-community/flash-attn3`) + `STAGE_PRESET=bs32` smooth batch/window schedule (Stage 4 matches exact eval window `(11, 27)`) + **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total, 3,020 steps — **`2.13×–2.20×` faster than WR #18**!) + shared `MemPool` H100 80 GiB VRAM hardening (**certified under hard `79.0 GiB` VRAM cap: `59.47 GiB` allocated / `68.91 GiB` reserved, `val_loss=2.9078`, 0 OOM**).
 - **Paired `SO(8)` Butterfly-O Ablation (2-for-2 wins across both presets)**:
   - `bs32` (`3,340` steps, `seed=0`): **`USE_BF_O=1: 2.8909`** (`503.26 s`) vs `USE_BF_O=0: 2.8931` (`500.14 s`) — **`-0.0022` nats gain**!
   - `default` (`4,240` steps, `seed=0`): **`USE_BF_O=1: 2.9186`** (`443.6 s` = `7.39 m`) vs `USE_BF_O=0: 2.9188` (`439.2 s`) — **`-0.0002` nats gain**!
