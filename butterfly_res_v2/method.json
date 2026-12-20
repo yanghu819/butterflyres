@@ -1,0 +1,29 @@
+{
+  "name": "butterfly_res_v2",
+  "family": "residual",
+  "title": "ButterflyRes v2 (Bounded Reversible SO(8) Working Memory + Weight-Fused SO(H) Attention)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "rank": 56,
+    "c_g": 0.5,
+    "anchor_every": 8,
+    "attn_bf_stages": 4,
+    "attn_bf_qk": true
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 4,
+    "rank": 8,
+    "c_g": 0.5,
+    "anchor_every": 4,
+    "attn_bf_stages": 4,
+    "attn_bf_qk": true
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 6016,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
