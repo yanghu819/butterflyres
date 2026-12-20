@@ -96,7 +96,7 @@
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "80221ca3ecedbc6c6cbc4ba50b30a69da1bde7ab7e36494a59e56ef0404e2bf2",
+    "method_source_hash": "f768368043228e390b5ab7db08b648fc6e9476e828cfc62901909800123d701d",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4670494571.756536,

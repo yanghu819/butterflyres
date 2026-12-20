@@ -21,7 +21,7 @@
       "nexttransformer/protocol/spec.py",
       "nexttransformer/training/optimizer.py"
     ],
-    "hash": "80221ca3ecedbc6c6cbc4ba50b30a69da1bde7ab7e36494a59e56ef0404e2bf2"
+    "hash": "f768368043228e390b5ab7db08b648fc6e9476e828cfc62901909800123d701d"
   },
   "protocol_hash": "f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc",
   "formula_version": "reference-aten-math-v2",
@@ -470,7 +470,7 @@
     "status": "theoretical_preflight_passed",
     "formula_version": "reference-aten-math-v2",
     "source_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff",
-    "method_source_hash": "80221ca3ecedbc6c6cbc4ba50b30a69da1bde7ab7e36494a59e56ef0404e2bf2",
+    "method_source_hash": "f768368043228e390b5ab7db08b648fc6e9476e828cfc62901909800123d701d",
     "torch": "2.9.1+cu128",
     "dense_flops_per_token": 4672398325.44785,
     "flops_per_token": 4670494571.756536,
@@ -478,7 +478,7 @@
     "cumulative_run_audit": "not_run",
     "cost_record": "../../evidence/costs/butterfly_res_v2-2026-12-20/butterfly_res_v2.json"
   },
-  "initial_ffn": 6016,
+  "initial_ffn": 5888,
   "selected_ffn": 5888,
   "physical_layers": 23,
   "core_layers": 9,
@@ -486,93 +486,93 @@
     "rule": "v2 tie-break",
     "start": {
       "layers": 23,
-      "mlp_width": 6016
+      "mlp_width": 5888
     },
     "depths": [
       {
         "layers": 16,
-        "flops_per_token": 3379096914.820058,
-        "ffn_slope": 296449.6878814697
+        "flops_per_token": 3341151354.745412,
+        "ffn_slope": 296449.68808317184
       },
       {
         "layers": 17,
-        "flops_per_token": 3571379993.6305113,
-        "ffn_slope": 314977.7933740616
+        "flops_per_token": 3531062836.049838,
+        "ffn_slope": 314977.7935990095
       },
       {
         "layers": 18,
-        "flops_per_token": 3763650688.3845015,
-        "ffn_slope": 333505.89886665344
+        "flops_per_token": 3720961933.297641,
+        "ffn_slope": 333505.8991160989
       },
       {
         "layers": 19,
-        "flops_per_token": 3955933767.1952753,
-        "ffn_slope": 352034.0043592453
+        "flops_per_token": 3910873414.602067,
+        "ffn_slope": 352034.00463443995
       },
       {
         "layers": 20,
-        "flops_per_token": 4148204461.949586,
-        "ffn_slope": 370562.10985183716
+        "flops_per_token": 4100772511.8498697,
+        "ffn_slope": 370562.1101540327
       },
       {
         "layers": 21,
-        "flops_per_token": 4340487540.76068,
-        "ffn_slope": 389090.215344429
+        "flops_per_token": 4290683993.154296,
+        "ffn_slope": 389090.21567487717
       },
       {
         "layers": 22,
-        "flops_per_token": 4532758235.515311,
-        "ffn_slope": 407618.3208370209
+        "flops_per_token": 4480583090.402099,
+        "ffn_slope": 407618.3211969733
       },
       {
         "layers": 23,
-        "flops_per_token": 4725041314.326726,
-        "ffn_slope": 426146.42632961273
+        "flops_per_token": 4670494571.756536,
+        "ffn_slope": 426146.4267203212
       },
       {
         "layers": 24,
-        "flops_per_token": 4917312009.081677,
-        "ffn_slope": 444674.5318222046
+        "flops_per_token": 4860393668.954328,
+        "ffn_slope": 444674.53224492073
       },
       {
         "layers": 25,
-        "flops_per_token": 5109595087.893413,
-        "ffn_slope": 463202.63731479645
+        "flops_per_token": 5050305150.258754,
+        "ffn_slope": 463202.637770772
       },
       {
         "layers": 26,
-        "flops_per_token": 5301865782.6486845,
-        "ffn_slope": 481730.7428073883
+        "flops_per_token": 5240204247.5065565,
+        "ffn_slope": 481730.7432978749
       },
       {
         "layers": 27,
-        "flops_per_token": 5494148861.46074,
-        "ffn_slope": 500258.84829998016
+        "flops_per_token": 5430115728.810983,
+        "ffn_slope": 500258.8488262296
       },
       {
         "layers": 28,
-        "flops_per_token": 5686419556.216332,
-        "ffn_slope": 518786.953792572
+        "flops_per_token": 5620014826.058785,
+        "ffn_slope": 518786.9543558359
       },
       {
         "layers": 29,
-        "flops_per_token": 5878702635.028708,
-        "ffn_slope": 537315.0592851639
+        "flops_per_token": 5809926307.363212,
+        "ffn_slope": 537315.059886694
       },
       {
         "layers": 30,
-        "flops_per_token": 6070973329.784621,
-        "ffn_slope": 555843.1647777557
+        "flops_per_token": 5999825404.611014,
+        "ffn_slope": 555843.1654188037
       },
       {
         "layers": 31,
-        "flops_per_token": 6263256408.597318,
-        "ffn_slope": 574371.2702703476
+        "flops_per_token": 6189736885.915441,
+        "ffn_slope": 574371.2709521651
       },
       {
         "layers": 32,
-        "flops_per_token": 6455527103.353551,
-        "ffn_slope": 592899.3757629395
+        "flops_per_token": 6379635983.163243,
+        "ffn_slope": 592899.3764867783
       }
     ],
     "candidates": [
@@ -583,59 +583,59 @@
         "audited_error": -0.0004074467882898558
       },
       {
+        "layers": 24,
+        "mlp_width": 5504,
+        "estimated_error": 0.003689823068065534
+      },
+      {
         "layers": 22,
         "mlp_width": 6272,
-        "estimated_error": -0.007552823483832349
+        "estimated_error": -0.007552823464110681
       },
       {
         "layers": 22,
         "mlp_width": 6400,
-        "estimated_error": 0.0036138496961855004
-      },
-      {
-        "layers": 24,
-        "mlp_width": 5504,
-        "estimated_error": 0.0036898231143864813
+        "estimated_error": 0.003613849725768059
       },
       {
         "layers": 24,
         "mlp_width": 5376,
-        "estimated_error": -0.008492002172905577
-      },
-      {
-        "layers": 21,
-        "mlp_width": 6784,
-        "estimated_error": -0.007081908903705636
-      },
-      {
-        "layers": 21,
-        "mlp_width": 6912,
-        "estimated_error": 0.003577188222674943
+        "estimated_error": -0.008492002230807039
       },
       {
         "layers": 25,
         "mlp_width": 5120,
-        "estimated_error": 0.004744287166351668
+        "estimated_error": 0.004744287078911613
+      },
+      {
+        "layers": 21,
+        "mlp_width": 6784,
+        "estimated_error": -0.007081908849390084
       },
       {
         "layers": 25,
         "mlp_width": 4992,
-        "estimated_error": -0.007945114174577772
+        "estimated_error": -0.007945114274509057
+      },
+      {
+        "layers": 21,
+        "mlp_width": 6912,
+        "estimated_error": 0.0035771882860431425
       },
       {
         "layers": 26,
         "mlp_width": 4736,
-        "estimated_error": 0.002750644425450366
+        "estimated_error": 0.0027506442910820716
       },
       {
         "layers": 20,
         "mlp_width": 7424,
-        "estimated_error": -0.0005227321509758687
+        "estimated_error": -0.0005227320599110463
       },
       {
         "layers": 20,
         "mlp_width": 7552,
-        "estimated_error": 0.009628788921767661
+        "estimated_error": 0.009628789021111084
       }
     ]
   },

@@ -114,6 +114,7 @@ class ButterflyAttnProj(nn.Module):
 
         self.o_pairs = _soh_stage_pairs(self.n_head, stages)
         self.kv_pairs = _soh_stage_pairs(self.n_kv_head, stages) if self.use_qk else ()
+        self.stages = int(stages)
         n_o_angles = len(self.o_pairs) * (self.n_head // 2)
         self.theta_o = nn.Parameter(torch.empty(self.n_layer, n_o_angles))
         self.gain_o = nn.Parameter(torch.empty(self.n_layer, self.n_head))
@@ -136,41 +137,96 @@ class ButterflyAttnProj(nn.Module):
             self.theta_k.zero_()
 
     @staticmethod
-    def _build_soh(theta_vec: torch.Tensor, n_head: int, pairs_by_stage, gain_vec: torch.Tensor | None = None) -> torch.Tensor:
-        th = 1.5 * torch.tanh(theta_vec.float())
-        c, s = torch.cos(th), torch.sin(th)
-        rows = list(torch.eye(n_head, device=th.device, dtype=torch.float32).unbind(0))
+    def _build_soh_batched(
+        theta: torch.Tensor, n_head: int, stages: int, gain: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Zero-index vectorized batched SO(H) builder: theta [N, S*(H//2)] -> R [N, H, H] in <=4 ops."""
+        N = theta.shape[0]
         half = n_head // 2
-        for st_idx, pairs in enumerate(pairs_by_stage):
-            off = st_idx * half
-            for k, (i, j) in enumerate(pairs):
-                ck, sk = c[off + k], s[off + k]
-                ri, rj = rows[i], rows[j]
-                rows[i] = ck * ri + sk * rj
-                rows[j] = -sk * ri + ck * rj
-        R = torch.stack(rows, dim=0)
-        if gain_vec is not None:
-            g = 1.0 + 0.5 * torch.tanh(gain_vec.float())
-            R = R * g.unsqueeze(1)
+        th = 1.5 * torch.tanh(theta.float())
+        c, s = torch.cos(th), torch.sin(th)
+        R = torch.eye(n_head, device=th.device, dtype=torch.float32).unsqueeze(0).expand(N, n_head, n_head)
+        off = 0
+        # Stage 1: even adjacent pairs (0,1), (2,3), ...
+        c1, s1 = c[:, off : off + half, None], s[:, off : off + half, None]
+        a1, b1 = R[:, 0::2], R[:, 1::2]
+        R = torch.stack((c1 * a1 + s1 * b1, -s1 * a1 + c1 * b1), dim=2).reshape(N, n_head, n_head)
+        off += half
+        # Stage 2: cyclic odd pairs (1,2), (3,4), ..., (H-1, 0)
+        if stages >= 2 and n_head >= 4:
+            c2, s2 = c[:, off : off + half, None], s[:, off : off + half, None]
+            R_sh = torch.cat((R[:, 1:], R[:, :1]), dim=1)
+            a2, b2 = R_sh[:, 0::2], R_sh[:, 1::2]
+            R_sh = torch.stack((c2 * a2 + s2 * b2, -s2 * a2 + c2 * b2), dim=2).reshape(N, n_head, n_head)
+            R = torch.cat((R_sh[:, -1:], R_sh[:, :-1]), dim=1)
+            off += half
+        # Stage 3: chord pairing (block-6 stride-3 for H%6==0 e.g. H=12; block-4 stride-2 for H%4==0)
+        if stages >= 3 and n_head >= 6:
+            if n_head % 6 == 0:
+                c3 = c[:, off : off + half].view(N, n_head // 6, 3, 1)
+                s3 = s[:, off : off + half].view(N, n_head // 6, 3, 1)
+                Rb = R.view(N, n_head // 6, 2, 3, n_head)
+                a3, b3 = Rb[:, :, 0], Rb[:, :, 1]
+                R = torch.stack((c3 * a3 + s3 * b3, -s3 * a3 + c3 * b3), dim=2).reshape(N, n_head, n_head)
+                off += half
+            elif n_head % 4 == 0:
+                c3 = c[:, off : off + half].view(N, n_head // 4, 2, 1)
+                s3 = s[:, off : off + half].view(N, n_head // 4, 2, 1)
+                Rb = R.view(N, n_head // 4, 2, 2, n_head)
+                a3, b3 = Rb[:, :, 0], Rb[:, :, 1]
+                R = torch.stack((c3 * a3 + s3 * b3, -s3 * a3 + c3 * b3), dim=2).reshape(N, n_head, n_head)
+                off += half
+        # Stage 4: antipodal global chord (h, h + H/2)
+        if stages >= 4 and n_head >= 4:
+            c4, s4 = c[:, off : off + half, None], s[:, off : off + half, None]
+            a4, b4 = R[:, :half], R[:, half:]
+            R = torch.cat((c4 * a4 + s4 * b4, -s4 * a4 + c4 * b4), dim=1)
+        if gain is not None:
+            g = 1.0 + 0.5 * torch.tanh(gain.float())
+            R = R * g.unsqueeze(-1)
         return R
 
-    def fuse_qk(self, layer_idx: int, wq: torch.Tensor, wk: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    @staticmethod
+    def _build_soh(theta_vec: torch.Tensor, n_head: int, pairs_by_stage, gain_vec: torch.Tensor | None = None) -> torch.Tensor:
+        stages = len(pairs_by_stage) if n_head >= 6 else (4 if len(pairs_by_stage) == 3 else len(pairs_by_stage))
+        g = gain_vec.unsqueeze(0) if gain_vec is not None else None
+        return ButterflyAttnProj._build_soh_batched(theta_vec.unsqueeze(0), n_head, stages, g)[0]
+
+    def build_all(self, dtype: torch.dtype):
+        """Build all layer SO(H) matrices in 1 batched call (eliminates ~13k per-step Python launches)."""
+        ro = self._build_soh_batched(self.theta_o, self.n_head, self.stages, self.gain_o).to(dtype).unbind(0)
+        if not self.use_qk:
+            return ro, None, None
+        if self.n_head == self.n_kv_head:
+            rqk = self._build_soh_batched(
+                torch.cat((self.theta_q, self.theta_k), dim=0), self.n_head, self.stages
+            ).to(dtype)
+            rq = rqk[: self.n_layer].unbind(0)
+            rk = rqk[self.n_layer :].unbind(0)
+        else:
+            rq = self._build_soh_batched(self.theta_q, self.n_head, self.stages).to(dtype).unbind(0)
+            rk = self._build_soh_batched(self.theta_k, self.n_kv_head, self.stages).to(dtype).unbind(0)
+        return ro, rq, rk
+
+    def fuse_qk(self, layer_idx: int, wq: torch.Tensor, wk: torch.Tensor, r_cache=None) -> tuple[torch.Tensor, torch.Tensor]:
         if not self.use_qk:
             return wq, wk
         H, H_kv = self.n_head, self.n_kv_head
-        rq = self._build_soh(self.theta_q[layer_idx], H, self.o_pairs).to(wq.dtype)
-        rk = self._build_soh(self.theta_k[layer_idx], H_kv, self.kv_pairs).to(wk.dtype)
-        wq_eff = (rq @ wq.view(H, -1)).view_as(wq)
-        wk_eff = (rk @ wk.view(H_kv, -1)).view_as(wk)
-        return wq_eff, wk_eff
+        if r_cache is not None:
+            rq, rk = r_cache[1][layer_idx], r_cache[2][layer_idx]
+        else:
+            rq = self._build_soh_batched(self.theta_q[layer_idx : layer_idx + 1], H, self.stages)[0].to(wq.dtype)
+            rk = self._build_soh_batched(self.theta_k[layer_idx : layer_idx + 1], H_kv, self.stages)[0].to(wk.dtype)
+        return (rq @ wq.view(H, -1)).view_as(wq), (rk @ wk.view(H_kv, -1)).view_as(wk)
 
-    def fuse_o(self, layer_idx: int, wo: torch.Tensor) -> torch.Tensor:
+    def fuse_o(self, layer_idx: int, wo: torch.Tensor, r_cache=None) -> torch.Tensor:
         H = self.n_head
         C_out, C_in = wo.shape
         Dh = C_in // H
-        ro = self._build_soh(self.theta_o[layer_idx], H, self.o_pairs, gain_vec=self.gain_o[layer_idx]).to(wo.dtype)
-        wo_h = wo.view(C_out, H, Dh).transpose(0, 1).reshape(H, C_out * Dh)
-        return (ro @ wo_h).view(H, C_out, Dh).transpose(0, 1).reshape(C_out, C_in)
+        ro = r_cache[0][layer_idx] if r_cache is not None else self._build_soh_batched(
+            self.theta_o[layer_idx : layer_idx + 1], H, self.stages, self.gain_o[layer_idx : layer_idx + 1]
+        )[0].to(wo.dtype)
+        return torch.matmul(ro, wo.view(C_out, H, Dh)).reshape(C_out, C_in)
 
 
 class ButterflyLieSublayer(nn.Module):
@@ -356,7 +412,7 @@ class ButterflyResV2Model(ReferenceLM):
         # All plugin parameters live in self.residual_maps -> clean AdamW routing, zero shared-file edits.
         self.residual_maps = nn.ModuleList([attn_bf, *sublayers, readout])
 
-    def _attention_branch_qkv(self, u_q, u_k, u_v, idx, physical):
+    def _attention_branch_qkv(self, u_q, u_k, u_v, idx, physical, r_cache=None):
         c = self.config
         B, T, _ = u_q.shape
         attn = self.transformer.h[physical].attn
@@ -365,7 +421,7 @@ class ButterflyResV2Model(ReferenceLM):
         window = self._window(physical, c.n_layer)
 
         xq, xk, xv = norm(u_q), norm(u_k), norm(u_v)
-        wq, wk = attn_bf.fuse_qk(physical, attn.c_q.weight.to(xq.dtype), attn.c_k.weight.to(xk.dtype))
+        wq, wk = attn_bf.fuse_qk(physical, attn.c_q.weight.to(xq.dtype), attn.c_k.weight.to(xk.dtype), r_cache=r_cache)
         q = F.linear(xq, wq).view(B, T, attn.n_head, attn.head_dim)
         k = F.linear(xk, wk).view(B, T, attn.n_kv_head, attn.head_dim)
         v = attn.c_v(xv).view(B, T, attn.n_kv_head, attn.head_dim)
@@ -377,7 +433,7 @@ class ButterflyResV2Model(ReferenceLM):
         q, k = apply_rotary_emb(q, cos, sin), apply_rotary_emb(k, cos, sin)
         q, k = norm(q) * 1.2, norm(k) * 1.2
         y = flash_attn.flash_attn_func(q, k, v, causal=True, window_size=window)
-        wo = attn_bf.fuse_o(physical, attn.c_proj.weight.to(y.dtype))
+        wo = attn_bf.fuse_o(physical, attn.c_proj.weight.to(y.dtype), r_cache=r_cache)
         y = F.linear(y.contiguous().view(B, T, -1), wo)
         self._record(
             "block", physical=physical, virtual=physical, window=window[0], tokens=idx.numel(),
@@ -389,6 +445,8 @@ class ButterflyResV2Model(ReferenceLM):
         x0 = self._embed_reference(idx)
         B, T, D = x0.shape
         G, Dh = self.bf_groups, self.bf_dh
+        attn_bf: ButterflyAttnProj = self.residual_maps[0]
+        r_cache = attn_bf.build_all(x0.dtype)
         sublayers = self.residual_maps[1:-1]
         readout: ButterflyReadout = self.residual_maps[-1]
         n_sub = len(sublayers)
@@ -402,7 +460,7 @@ class ButterflyResV2Model(ReferenceLM):
                 rm: ButterflyLieSublayer = sublayers[s]
                 u, fb, tok = rm.read_triton(stats, tok, x0_det, box)
                 if s % 2 == 0:
-                    y = self._attention_branch_qkv(u[0], u[1], u[2], idx, s // 2)
+                    y = self._attention_branch_qkv(u[0], u[1], u[2], idx, s // 2, r_cache=r_cache)
                 else:
                     y = self.transformer.h[s // 2].mlp(norm(u))
                 next_k = sublayers[s + 1].K if s + 1 < n_sub else None
@@ -418,7 +476,7 @@ class ButterflyResV2Model(ReferenceLM):
             rm: ButterflyLieSublayer = sublayers[s]
             u, fb = rm.read_ref(X, x0g)
             if s % 2 == 0:
-                y = self._attention_branch_qkv(u[0], u[1], u[2], idx, s // 2)
+                y = self._attention_branch_qkv(u[0], u[1], u[2], idx, s // 2, r_cache=r_cache)
             else:
                 y = self.transformer.h[s // 2].mlp(norm(u))
             X = rm.write_ref(X, y, fb)

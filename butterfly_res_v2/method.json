@@ -22,7 +22,7 @@
   },
   "shell": {
     "layers": 23,
-    "mlp_width": 6016,
+    "mlp_width": 5888,
     "window_pattern": "L"
   },
   "layer_multiple": 1
