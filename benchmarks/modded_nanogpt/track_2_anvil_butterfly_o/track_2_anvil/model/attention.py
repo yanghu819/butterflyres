@@ -30,7 +30,7 @@ def load_flash_attn3():
         digest = hashlib.sha256(binary.read_bytes()).hexdigest()
         assert digest == FA3_BINARY_SHA256, f"unexpected FA3 binary {binary}"
         return fa3.flash_attn_interface
-    return get_kernel("kernels-community/flash-attn3", version=1).flash_attn_interface
+    return get_kernel("kernels-community/flash-attn3", version=1, trust_remote_code=True).flash_attn_interface
 
 
 flash_attn_interface = load_flash_attn3()

@@ -299,8 +299,38 @@ __global__ void ce_fwd_bwd_kernel(
 """
 
 
-# nvrtc needs the CUDA headers; CUDA_HOME is what torch's own extension builder consults.
-CUDA_INCLUDE_DIRS = [os.path.join(os.environ.get("CUDA_HOME") or "/usr/local/cuda", "include")]
+# nvrtc needs the CUDA headers; auto-discover CUDA_HOME, /usr/local/cuda, and PyTorch's bundled
+# nvidia-cuda-runtime / triton wheel headers so minimal cloud H100 containers work out of the box.
+def _discover_cuda_include_dirs() -> list[str]:
+    candidates = []
+    cuda_home = os.environ.get("CUDA_HOME")
+    if cuda_home:
+        candidates.append(os.path.join(cuda_home, "include"))
+        candidates.append(os.path.join(cuda_home, "targets", "x86_64-linux", "include"))
+    candidates.extend([
+        "/usr/local/cuda/include",
+        "/usr/local/cuda/targets/x86_64-linux/include",
+    ])
+    try:
+        import nvidia.cuda_runtime as _ncr
+        for base in getattr(_ncr, "__path__", ()):
+            candidates.append(os.path.join(base, "include"))
+    except Exception:
+        pass
+    try:
+        import triton as _triton
+        candidates.append(os.path.join(os.path.dirname(_triton.__file__), "backends", "nvidia", "include"))
+    except Exception:
+        pass
+    seen, dirs = set(), []
+    for d in candidates:
+        if d and d not in seen and os.path.isdir(d):
+            seen.add(d)
+            dirs.append(d)
+    return dirs or [os.path.join(cuda_home or "/usr/local/cuda", "include")]
+
+
+CUDA_INCLUDE_DIRS = _discover_cuda_include_dirs()
 
 def compile_ce_kernel(vocab_size: int):
     """ce_fwd_bwd_kernel for rows of `vocab_size` logits: VOCAB_SIZE is a compile-time constant of the

@@ -2,7 +2,7 @@
 
 A turnkey, zero-guesswork guide to reproduce all four **ButterflyRes** leaderboard champions on a single **8×H100 SXM 80GB** node (e.g., RunPod, Lambda, CoreWeave) and collect official PR-ready verification logs.
 
-> **Hardware Transparency:** All development, ablations, and statistical verifications below were measured on `8×H200 141GB` (`PyTorch 2.10.0+cu128`, `CUDA 13.0`, Flash Attention 3) alongside unmodified same-hardware upstream baselines (`PR #422`, `WR #18`, `WR #15`) to establish exact H200→H100 scaling factors (`1.073×` Track 1, `1.038×` Track 2, `1.036×` Slowrun Tiny, `~1.005–1.02×` Slowrun 1h). Every recipe is audited to fit comfortably inside **80 GB H100 VRAM** (`35.7–64.3 GiB` peak allocated) and strictly inside each track's **8×H100 wall-clock cap**.
+> **Hardware Transparency:** All development, ablations, and statistical verifications below were measured on `8×H200 141GB` (`PyTorch 2.10.0+cu128`, `CUDA 13.0`, Flash Attention 3) alongside unmodified same-hardware upstream baselines (`PR #422`, `WR #18`, `WR #15`) to establish exact H200→H100 scaling factors (`1.073×` Track 1 ANVIL-2, `1.038×` Track 2 BF16 WR #18 → `1.038×–1.073×` calibrated range for Track 2 ANVIL-2, `1.036×` Slowrun Tiny, `~1.005–1.02×` Slowrun 1h). Every recipe is audited to fit inside **80 GB H100 VRAM** (`35.7–62.9 GiB` peak allocated; Track 2 hardened with shared PyTorch 2.10 `MemPool` + CPU warmup-snapshot offload + post-clock graph release to prevent double-pool reservation on 80 GiB GPUs) and strictly inside each track's **8×H100 wall-clock cap**.
 
 ---
 
@@ -13,18 +13,21 @@ A turnkey, zero-guesswork guide to reproduce all four **ButterflyRes** leaderboa
 git clone https://github.com/yanghu819/butterflyres.git
 cd butterflyres
 
-# 2. Create Python 3.12 venv with PyTorch 2.10+ (CUDA 12.8/13.0) + FA3 kernels
+# 2. Create Python 3.12 venv with certified PyTorch 2.10.0+cu128 + FA3 kernels (requires NVIDIA driver >= 580)
+#    Note: Do NOT substitute a torch nightly (unpinned FP8/inductor numerics can NaN).
+#    Track 2 uses native `kernels-community/flash-attn3` (cu128 / libcudart.so.12) and runs out of the box on CUDA 12.8 images.
+#    Track 1 uses `devenpzak/flash-attn3-12864` (requires CUDA 13 runtime `libcudart.so.13`, per upstream ANVIL2).
 uv venv .venv --python 3.12 && source .venv/bin/activate
 uv pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
-uv pip install numpy tiktoken kernels huggingface_hub datasets wandb
+uv pip install numpy tiktoken kernels==0.16.1 huggingface_hub==1.29.0 datasets wandb
 
 # 3. Download FineWeb10B tokens (for Modded-NanoGPT Track 1 & Track 2)
-# Track 1 needs ~9 shards (fineweb_train_000001..000009.bin + val); Track 2 needs ~18 shards.
+#    Exact shard counts (incl. async preload): Track 1 needs >=9 shards; Track 2 needs >=18 shards (3020/3100 steps) or >=20 shards (3340 steps).
 mkdir -p data/fineweb10B
 python3 - << 'PYEOF'
 from huggingface_hub import hf_hub_download
 hf_hub_download("kjj0/fineweb10B-gpt2", "fineweb_val_000000.bin", repo_type="dataset", local_dir="data/fineweb10B")
-for i in range(1, 20):
+for i in range(1, 22):
     hf_hub_download("kjj0/fineweb10B-gpt2", f"fineweb_train_{i:06d}.bin", repo_type="dataset", local_dir="data/fineweb10B")
 PYEOF
 export DATA_PATH="$(pwd)"
@@ -44,7 +47,7 @@ cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
 | Order | Track | Official Requirement | Est. 8×H100 Wall-Clock | Peak VRAM | Target / Baseline |
 |---:|---|---|---:|---:|---|
 | 1 | **Modded-NanoGPT Track 1** (`T1-SOTA-V3`) | `val_loss <= 3.28`, `n=16`, `p < 0.01` | `~12 min` (`27.45s × 16 + compile`) | `35.7 GiB` | WR #92 `39.9s` / PR `#422` `27.84s` |
-| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3020`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~42 min` (`7.89m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.20×` Sub-8m!**) |
+| 2 | **Modded-NanoGPT Track 2** (`T2-BS32-BFO-3020`) | `val_loss <= 2.92`, `n=5`, `p < 0.01` | `~44 min` (`7.89–8.16m × 5 + compile`) | `61.0 GiB` | WR #18 `17.35m` (**`2.13×–2.20×` WR #18!**) |
 | 3 | **Slowrun Tiny (`15m`)** (`04m 4-Module + SO(8) BF-O`) | `< 15.0m` training, lowest UNMASKED val_loss | `~35 min` (`14.9m × 2 seeds`) | `62.9 GiB` | WR #15 `3.295` / PR `#105` `3.2723` (**`3.2696`**!) |
 | 4 | **Slowrun 1h (`60m`)** (`05av 3-Stage SO(14) + L27/29 BF-RoPE`) | `< 60.0m` training, lowest UNMASKED val_loss | `~63 min` (`57.5m × 1 seed + eval`) | `54.1 GiB` | WR #21 `3.183` / PR `#104` `3.1767` *(beaten: **`3.1750`**!)* |
 | **Total** | **All 4 Official H100 PR Logs** | — | **`~3.0–3.5 hrs`** *(incl. setup)* | **`<= 64.3 GiB`** | **~$70–$90** on RunPod 8×H100 SXM |
@@ -77,25 +80,33 @@ DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_1_butterfly_o/run_h100
 **Directory:** [`modded_nanogpt/track_2_anvil_butterfly_o/`](modded_nanogpt/track_2_anvil_butterfly_o/)
 
 ```bash
-# Default verified Sub-8m H100 champion (3,020 steps -> 7.89m H100 = 2.20x WR #18, val_loss 2.9122, p=0.00378):
-DATA_PATH=/path/to/repo ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+# Default verified champion (3,020 steps -> ~7.89-8.16m H100 = 2.13x-2.20x WR #18, val_loss 2.9122, p=0.00378):
+./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
 
-# High-margin mode (3,100 steps -> 8.10m H100 = 2.14x WR #18, val_loss 2.9071, p=0.00180):
-DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3060 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+# Official KellerJordan/modded-nanogpt PR submission pool (n=5 UNSEEDED runs, prints exact one-sided p-value):
+OFFICIAL_UNSEEDED=1 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
 
-# Ultra-conservative margin mode (3,340 steps -> 8.71m H100 = 1.99x WR #18, val_loss 2.8931, p=3.0e-5):
-DATA_PATH=/path/to/repo NUM_SCHEDULED_ITERATIONS=3300 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+# High-margin mode (3,100 steps -> ~8.10-8.38m H100 = 2.07x-2.14x WR #18, val_loss 2.9071, p=0.00180):
+NUM_SCHEDULED_ITERATIONS=3060 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+
+# Ultra-conservative margin mode (3,340 steps -> ~8.71-9.00m H100 = 1.93x-1.99x WR #18, val_loss 2.8931, p=3.0e-5):
+NUM_SCHEDULED_ITERATIONS=3300 ./benchmarks/modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh
+
+# Required Rule 4 same-hardware baseline on the same 8xH100 node (official WR #18 from upstream master):
+git clone --depth 1 https://github.com/KellerJordan/modded-nanogpt.git /tmp/modded_upstream
+(cd /tmp/modded_upstream && DATA_PATH="$DATA_PATH" torchrun --standalone --nproc_per_node=8 train_gpt_medium.py)
 ```
 
 - **Key Innovations (`T2-BS32-BFO`)**:
-  1. **ANVIL-2 Full-FP8 + 84.6M N-gram + Sampled Softmax + CUDA-Graphed Engine** scaled to GPT-2 Medium (`16L, D=1024, H=8, MLP=4096`).
+  1. **ANVIL-2 Full-FP8 + 84.6M N-gram + Sampled Softmax + CUDA-Graphed Engine** scaled to GPT-2 Medium (`16L, D=1024, H=8, MLP=4096`), using native `kernels-community/flash-attn3` (`MIXED_QK64=0`, CUDA 12.8 compatible — no CUDA 13 runtime needed!).
   2. **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total across 16 layers): exact 3-stage hypercube Givens rotation `(stride 1 -> 2 -> 4)` folded into `GPT._attn_weights()`. Beat paired `USE_BF_O=0` controls on **both** presets (`bs32 seed=0`: **`2.8909` vs `2.8931`**, `-0.0022` nats; `default seed=0`: `2.9186` vs `2.9188`).
-  3. **`STAGE_PRESET=bs32` Smooth Window Schedule**: batch taper `16 -> 24 -> 32 -> 24 -> 24`, full softmax switched on halfway through Stage 2 (`step 1914`), and Stage 4 trains at the **exact validation window `(11, 27)`** (zero train/eval YaRN gap!). Eliminates the `±0.015` seed variance and Stage-2 FP8 NaN spikes seen on smaller-batch `default` schedules.
-  4. **Stability Sweet Spot**: `ANVIL_LR=0.020`, `ANVIL_WD=1.1`, `LM_WD_MUL=75.0`, `BF_O_LR_MUL=0.5` — **0/5 NaNs** and tight `±0.0034` std across all 5 seeds!
-- **Verified 8×H200 Results (`n = 5`, consecutive `seeds 0..4`)**:
-  - **Sub-8m Champion (`3,020` steps)**: `2.9073, 2.9100, 2.9133, 2.9151, 2.9154` → **`2.912220 ± 0.003490`** (`5/5 <= 2.9154`, **`t = -4.9853`, `p = 0.003784 < 0.01`**), **`456.003 s ± 0.503 s`** (**`7.600 m` H200 → `7.890 m` Sub-8m H100 = `2.199×` WR #18 `17.35m`**, **`2.171×` Open PR `#427` `17.13m`**), `60.98 GiB` (`62,441 MiB`).
-  - **High-margin mode (`3,100` steps)**: `2.9061, 2.9025, 2.9069, 2.9150, 2.9052` → **`2.907140 ± 0.004696`** (`5/5 <= 2.915`, **`t = -6.1234`, `p = 0.001801 < 0.01`**), **`468.278 s ± 0.140 s`** (`7.805 m` H200 → `8.103 m` H100, `2.141×` WR #18), `60.98 GiB`.
-  - **Ultra-safe mode (`3,340` steps)**: `2.8909, 2.8960, 2.8975, 2.8912, 2.8899` → **`2.893100 ± 0.003408`** (`5/5 <= 2.90`, **`t = -17.6493`, `p = 0.00003027`**), **`503.211 s ± 0.039 s`** (`8.387 m` H200 → `8.707 m` H100, `1.993×` WR #18), `60.95 GiB`.
+  3. **`STAGE_PRESET=bs32` Smooth Window Schedule**: batch taper `16 -> 24 -> 32 -> 24 -> 24`, full softmax switched on halfway through Stage 2 (`step 1728` at `3020` steps), and Stage 4 trains at the **exact validation window `(11, 27)`** (zero train/eval YaRN gap!). Eliminates the `±0.015` seed variance and Stage-2 FP8 NaN spikes seen on smaller-batch `default` schedules.
+  4. **H100 80 GiB Memory & Cloud Hardening**: `StepGraphs` shares a single PyTorch 2.10 `torch.cuda.MemPool` across both pre-capture `WARM_ITERATIONS` and captured graphs (eliminating ~36 GiB double-pool reservation during Stage 2b/3 warmup), offloads the untimed `initial_state` reset snapshot to CPU (~3 GiB saved), releases step graphs off-clock before final `262k`-tok/rank eval, and auto-discovers NVRTC CUDA headers from `$CUDA_HOME`, `/usr/local/cuda`, or PyTorch's bundled `nvidia-cuda-runtime` wheel.
+  5. **Stability Sweet Spot**: `ANVIL_LR=0.020`, `ANVIL_WD=1.1`, `LM_WD_MUL=75.0`, `BF_O_LR_MUL=0.5` — **0/5 NaNs** and tight `±0.0034` std across all 5 seeds!
+- **Verified 8×H200 Results (`n = 5`, consecutive `seeds 0..4`)** *(H100 projection range: `1.038×` WR #18 lower bound to `1.073×` Track 1 ANVIL-2 HBM3 bandwidth upper bound)*:
+  - **Champion (`3,020` steps)**: `2.9073, 2.9100, 2.9133, 2.9151, 2.9154` → **`2.912220 ± 0.003490`** (`5/5 <= 2.9154`, **`t = -4.9853`, `p = 0.003784 < 0.01`**), **`456.003 s ± 0.503 s`** (**`7.600 m` H200 → `~7.89–8.16 m` H100 = `2.13×–2.20×` WR #18 `17.35m`**, **`2.10×–2.17×` Open PR `#427` `17.13m`**), `60.98 GiB` (`62,441 MiB`) peak allocated.
+  - **High-margin mode (`3,100` steps)**: `2.9061, 2.9025, 2.9069, 2.9150, 2.9052` → **`2.907140 ± 0.004696`** (`5/5 <= 2.915`, **`t = -6.1234`, `p = 0.001801 < 0.01`**), **`468.278 s ± 0.140 s`** (`7.805 m` H200 → `~8.10–8.38 m` H100, `2.07×–2.14×` WR #18), `60.98 GiB` peak allocated.
+  - **Ultra-safe mode (`3,340` steps)**: `2.8909, 2.8960, 2.8975, 2.8912, 2.8899` → **`2.893100 ± 0.003408`** (`5/5 <= 2.90`, **`t = -17.6493`, `p = 0.00003027`**), **`503.211 s ± 0.039 s`** (`8.387 m` H200 → `~8.71–9.00 m` H100, `1.93×–1.99×` WR #18), `60.95 GiB` peak allocated.
 
 ---
 

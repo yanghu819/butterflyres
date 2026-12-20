@@ -88,9 +88,26 @@ def train_step(training_manager, step_graphs, row_prefetch, sampled_softmax, bat
     batches.take(step)
 
 
+def _copy_state_to_cpu(obj):
+    if isinstance(obj, torch.Tensor):
+        return obj.detach().to(device="cpu", copy=True)
+    if isinstance(obj, dict):
+        return {k: _copy_state_to_cpu(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_copy_state_to_cpu(v) for v in obj]
+    if isinstance(obj, tuple):
+        return tuple(_copy_state_to_cpu(v) for v in obj)
+    return copy.deepcopy(obj)
+
+
 def main():
     args = Hyperparameters()
     env = setup_distributed()
+    vram_cap_gib = float(os.environ.get("H100_VRAM_CAP_GIB", "0"))
+    if vram_cap_gib > 0:
+        total_gib = torch.cuda.get_device_properties(env.device).total_memory / (1024 ** 3)
+        if vram_cap_gib < total_gib:
+            torch.cuda.set_per_process_memory_fraction(vram_cap_gib / total_gib, env.device)
     if args.train_seed is not None:
         torch.manual_seed(args.train_seed)
 
@@ -178,8 +195,10 @@ def main():
     #            Warmup kernels            #
     ########################################
     print0("Compiling model, warming up kernels and capturing CUDA graphs", console=True)
-    initial_state = dict(model=copy.deepcopy(model.state_dict()),
-                         optimizer=training_manager.get_state())
+    # Keep the untimed post-warmup reset snapshot on CPU (~3 GiB saved on GPU during graph capture).
+    initial_state = dict(model=_copy_state_to_cpu(model.state_dict()),
+                         optimizer=_copy_state_to_cpu(training_manager.optimizer.state_dict()))
+    torch.cuda.empty_cache()
 
     transition_steps = sorted(set(training_manager.get_transition_steps()) | set(sampled_softmax.count_change_steps()))
     split_step = training_schedule.split_step
@@ -275,6 +294,11 @@ def main():
                 ngram_table.land(pull)
             torch.cuda.synchronize()
             training_time_ms += 1000 * (time.perf_counter() - t0)
+            if last_step:
+                # Off the clock: free captured training step graphs (~40 GiB pool) before final 262k-tok eval.
+                step_graphs.release()
+                gc.collect()
+                torch.cuda.empty_cache()
             model.eval()
             val_loss = 0
             with torch.no_grad():

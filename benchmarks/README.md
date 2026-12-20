@@ -24,19 +24,19 @@ Reproducible code, kernels, one-command **8×H100 SXM 80GB** launch scripts ([`H
 
 ## 2. Modded-NanoGPT Track 2 (`KellerJordan/modded-nanogpt`, `val_loss <= 2.92`, `n=5, p < 0.01`)
 
-- **Champion (`T2-BS32-BFO-3020`)**: Full-FP8 ANVIL-2 engine (`16L, D=1024, H=8, MLP=4096`) + `STAGE_PRESET=bs32` smooth batch/window schedule (Stage 4 matches exact eval window `(11, 27)`) + **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total, 3,020 steps — first verified **Sub-8-Minute H100** `2.20×` WR #18!).
+- **Champion (`T2-BS32-BFO-3020`)**: Full-FP8 ANVIL-2 engine (`16L, D=1024, H=8, MLP=4096`, native CUDA 12.8 `kernels-community/flash-attn3`) + `STAGE_PRESET=bs32` smooth batch/window schedule (Stage 4 matches exact eval window `(11, 27)`) + **Single-Kernel Register-Fused 3-Stage Radix-2 `SO(8)` Butterfly-O + `o_scale`** (`192` fp32 parameters total, 3,020 steps — **`2.13×–2.20×` faster than WR #18**!) + shared `MemPool` H100 80 GiB VRAM hardening.
 - **Paired `SO(8)` Butterfly-O Ablation (2-for-2 wins across both presets)**:
   - `bs32` (`3,340` steps, `seed=0`): **`USE_BF_O=1: 2.8909`** (`503.26 s`) vs `USE_BF_O=0: 2.8931` (`500.14 s`) — **`-0.0022` nats gain**!
   - `default` (`4,240` steps, `seed=0`): **`USE_BF_O=1: 2.9186`** (`443.6 s` = `7.39 m`) vs `USE_BF_O=0: 2.9188` (`439.2 s`) — **`-0.0002` nats gain**!
 
-| Method | Seeds (`n`) | `val_loss` (Mean ± Std) ↓ | `<= 2.92` | One-Sided `p`-value | `8×H200` Time ↓ | `8×H100` Equiv (`×1.038`) | Peak Alloc VRAM |
+| Method | Seeds (`n`) | `val_loss` (Mean ± Std) ↓ | `<= 2.92` | One-Sided `p`-value | `8×H200` Time ↓ | `8×H100` Proj (`1.038×–1.073×`) | Peak Alloc VRAM |
 |---|---:|---|---:|---:|---:|---:|---:|
 | Official **WR #18** *(same-HW rerun)* | 1 | `2.9160` | 1/1 | — | `16.71 m` (`1,002.7 s`) | `17.35 m` *(official)* | `57.4 GiB` |
 | Latest Open **PR #427** *(H100)* | 5 | `<= 2.92` | — | `< 0.01` | — | `17.13 m` *(reported)* | `< 80 GiB` |
-| `T2-BS32-Control` (`USE_BF_O=0`, paired `seed=0`) | 1 | `2.8931` | 1/1 | — | `8.336 m` (`500.14 s`) | `8.654 m` | `60.8 GiB` |
-| `T2-BS32-BFO-3340` *(ultra-safe Pareto)* | 5 (`0..4`) | `2.893100 ± 0.003408` | 5/5 (`<= 2.90`) | `0.00003027` (`t = -17.65`) | `8.387 m` (`503.21 s ± 0.04 s`) | `8.707 m` (`1.99×` WR #18) | `60.95 GiB` |
-| `T2-BS32-BFO-3100` *(high-margin Pareto)* | 5 (`0..4`) | `2.907140 ± 0.004696` | 5/5 (`<= 2.915`) | `0.001801` (`t = -6.12`) | `7.805 m` (`468.28 s ± 0.14 s`) | `8.103 m` (`2.14×` WR #18) | `60.98 GiB` |
-| **`T2-BS32-BFO-3020` (`SO(8)` Butterfly-O, ours)** | **5 (`0..4`)** | **`2.912220 ± 0.003490`** | **5/5 (`<= 2.9154`)** | **`0.003784`** (`t = -4.99`) | **`7.600 m`** (`456.00 s ± 0.50 s`) | **`7.890 m`** (**`2.20×` WR #18!**) | **`60.98 GiB`** (`62,441 MiB`) |
+| `T2-BS32-Control` (`USE_BF_O=0`, paired `seed=0`) | 1 | `2.8931` | 1/1 | — | `8.336 m` (`500.14 s`) | `8.65–8.94 m` | `60.8 GiB` |
+| `T2-BS32-BFO-3340` *(ultra-safe Pareto)* | 5 (`0..4`) | `2.893100 ± 0.003408` | 5/5 (`<= 2.90`) | `0.00003027` (`t = -17.65`) | `8.387 m` (`503.21 s ± 0.04 s`) | `8.71–9.00 m` (`1.93×–1.99×`) | `60.95 GiB` |
+| `T2-BS32-BFO-3100` *(high-margin Pareto)* | 5 (`0..4`) | `2.907140 ± 0.004696` | 5/5 (`<= 2.915`) | `0.001801` (`t = -6.12`) | `7.805 m` (`468.28 s ± 0.14 s`) | `8.10–8.38 m` (`2.07×–2.14×`) | `60.98 GiB` |
+| **`T2-BS32-BFO-3020` (`SO(8)` Butterfly-O, ours)** | **5 (`0..4`)** | **`2.912220 ± 0.003490`** | **5/5 (`<= 2.9154`)** | **`0.003784`** (`t = -4.99`) | **`7.600 m`** (`456.00 s ± 0.50 s`) | **`7.89–8.16 m`** (**`2.13×–2.20×` WR #18!**) | **`60.98 GiB`** (`62,441 MiB`) |
 
 - Consecutive `seeds 0..4` (`T2-BS32-BFO-3020`): `2.9073, 2.9100, 2.9133, 2.9151, 2.9154` (`max = 2.9154`, **`5/5` strictly below `2.92`**).
 - Code & H100 script: [`modded_nanogpt/track_2_anvil_butterfly_o/`](modded_nanogpt/track_2_anvil_butterfly_o/) · [`run_h100_verify5.sh`](modded_nanogpt/track_2_anvil_butterfly_o/run_h100_verify5.sh).

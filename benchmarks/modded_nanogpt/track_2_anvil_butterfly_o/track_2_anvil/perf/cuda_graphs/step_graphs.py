@@ -118,9 +118,11 @@ class StepGraphs:
         self.ngram_table = ngram_table
         self.value_embeds = value_embeds
         self.stream = torch.cuda.Stream(device)
-        # One pool for every key's two graphs. Replays never interleave across keys (forward and
-        # backward of one key are adjacent), so blocks freed after one capture can serve another's.
-        self.pool = torch.cuda.graph_pool_handle()
+        # Shared MemPool for BOTH CUDA-graph captures and pre-capture WARM_ITERATIONS:
+        # prevents double-allocating ~38 GiB of bs32 activations across default pool + graph pool
+        # (which peaked at ~98.5 GiB reserved on 141 GiB H200 and would OOM an 80 GiB H100).
+        self.mem_pool = torch.cuda.MemPool()
+        self.pool = self.mem_pool.id
         self.captured: dict[StepGraphKey, CapturedStep] = {}
         self.unchecked: set[StepGraphKey] = set()
         self.sealed = False
@@ -209,13 +211,17 @@ class StepGraphs:
         )
         leaves = self.params + [cs.ngram_sink]
         # The warm iterations add into value_embeds' gradient buffer and the fp8 amax buffers: harmless,
-        # the post-warmup reset clears both.
+        # the post-warmup reset clears both. Route forward allocations through self.mem_pool so eager
+        # warmup reuses the same pool as the captured graphs instead of double-allocating ~38 GiB.
         self.stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(self.stream):
-            for _ in range(WARM_ITERATIONS):
-                torch.autograd.grad(self._loss(cs), leaves, allow_unused=True)
+            with torch.cuda.use_mem_pool(self.mem_pool):
+                for _ in range(WARM_ITERATIONS):
+                    warm_grads = torch.autograd.grad(self._loss(cs), leaves, allow_unused=True)
+                    del warm_grads
         torch.cuda.current_stream().wait_stream(self.stream)
         torch.cuda.synchronize()
+        torch.cuda.empty_cache()
         # thread_local: the loader and prep threads may allocate pinned memory during a capture.
         with torch.cuda.graph(cs.forward, pool=self.pool, stream=self.stream, capture_error_mode="thread_local"):
             cs.loss = self._loss(cs)
@@ -252,6 +258,17 @@ class StepGraphs:
         assert not missing, f"step graphs never captured: {missing}"
         assert not self.unchecked, f"step graphs never self-checked: {self.unchecked}"
         self.sealed = True
+
+    def release(self):
+        """Release captured step graphs and their MemPool once training has finished (before final eval)."""
+        self.captured.clear()
+        self.unchecked.clear()
+        self.current = None
+        self.adam_accumulators.clear()
+        self.ngram_grad_ring.clear()
+        self.mem_pool = None
+        self.pool = None
+        torch.cuda.empty_cache()
 
     def baked_tensors(self):
         """(role, tensor) for every tensor the step graphs bake that the model's parameters and buffers do
