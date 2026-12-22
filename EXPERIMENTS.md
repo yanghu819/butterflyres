@@ -147,3 +147,46 @@ Full sanitized code, ablations, and one-command **8×H100 SXM 80GB** launch scri
 | **Modded-NanoGPT Track 2** (`<= 2.92`) | Single-Kernel Fused 3-Stage `SO(8)` Butterfly-O (`192` params) + ANVIL-2 `bs32` | WR #18 `17.35m` / PR `#427` `17.13m` *(H100)* | **`7.600m`** H200 (**`7.890m` Sub-8m H100**, **`2.20×` WR #18**), `n=5 (0..4)`: **`2.9122 ± 0.0035` (`5/5 <= 2.9154`), `p = 0.00378 < 0.01`**, `61.0 GiB` | `benchmarks/logs/06t2_bs32_bfo_3020_verify5_235835.log` |
 | **NanoGPT Slowrun Tiny** (`15m` H100) | `4-Site PrefixButterflySO2 + 4-Skip Butterfly-UNet + L15 Butterfly-RoPE + 3-Stage SO(8) Butterfly-O` + Async Prefetch + 19-Member Traj | WR #15 `3.295` / PR `#105` `3.2723` | **`04m`: UNMASKED `3.2696`** (`+CanonMask 3.2671`, `14.48m` H200); **`04l` (2 seeds): `3.2712`** (`14.89m < 15.0m` H100), `62.9 GiB` | `benchmarks/logs/04m_bfchamp_bfo_15ep_h100_s0_210121.log` & `04l_*.log` |
 | **NanoGPT Slowrun 1h** (`60m` H100) | All-30L Matrix-Fused 3-Stage Global-Chord `SO(14)` Butterfly-O (`630` angles) + `L27/L29 Butterfly-RoPE` (`drop=0.035, swa_wd=1.38`) + `Exact12` | WR #21 `3.183` (`59.3m`) / PR `#104` `3.1767` (`58.4m`) | UNMASKED **`3.1750`** (`+CanonMask 3.1729`, `Ep10 3.2427`, `Min-3 3.1826`), **`57.50m`**, **`54.14 GiB`** (**beats WR #21 by `-0.0080` & PR `#104` by `-0.0017` UNMASKED!**) | `benchmarks/logs/05av_slowrun_1h_bfo3_l2729rope_drop035_swawd138_exact12_s42_225819.log` |
+
+## 7. `Clean-CLB` Zero-`x0` Closed-Loop Ablation Suite & Official 49.152B Formal Run
+
+All experiments below were run on 8× NVIDIA H200 (141 GB) under the official `nextt-reference-50b-v1` protocol (`seed 42`, `PyTorch 2.9.1+cu128`, `--speedups exact`, `unknown_ops = {}`, zero core edits).
+
+### 7.1 Zero-`x0` `Clean-CLB` Controlled Tournament (`S=8, G=24, rh=64, 23L/5888, anchor=2`, `0 x0`, `0 W_c`, `0` Split)
+
+| Variant (`0 x0`) | FLOPs Δ | `val@250` ↓ | `val@500` ↓ | `val@750` ↓ | `val@1000` ↓ | `val@1250` ↓ | `val@1500` ↓ | Speed ↑ | Peak VRAM ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *`butterfly_res` v1 (`#1` PR #128)* | `+0.877%` | `0.97907` | `0.89290` | `0.85535` | `0.83388` | `0.82113` | `0.81185` | `286.1k` | `73.4 GB` |
+| **`exp9_mid12` (CHAMPION, `eps=(0.12, 0.68)`)** | **`+0.836%`** | **`0.97234`** | **`0.89119`** | **`0.85301`** | **`0.83231`** | **`0.82109`** | **`0.81087`** (**`-0.00098` vs `#1`**) | **`342.9k`** | **`66.4 GB`** |
+| `exp2_tight` (`eps=(0.06, 0.68)`) | `+0.836%` | `0.97371` | `0.89147` | `0.85495` | `0.83363` | `0.82084` | `0.81127` (`-0.00058`) | `342.9k` | `66.4 GB` |
+| `exp1_base` (`eps=(0.36, 0.64)`) | `+0.836%` | `0.97285` | `0.89217` | — | — | — | — | `342.7k` | `66.4 GB` |
+| `exp7_deep76` (`eps=(0.03, 0.76)`) | `+0.836%` | `0.97691` | `0.89544` | — | — | — | — | `343.0k` | `66.4 GB` |
+| `exp6_tight_normphi` (`RMSNorm(phi), S_REF=1`) | `+0.843%` | `0.97209` | `0.89210` | — | — | — | — | `341.9k` | `67.4 GB` |
+| `exp3_equiv_tight` (`(1/8)dr + normphi`) | `+0.843%` | `0.97698` | `0.89342` | — | — | — | — | `341.9k` | `67.4 GB` |
+| **`exp5_1role_tight` (Pure Black-Box `1-Role`)** | **`+0.620%`** | **`0.97466`** | **`0.89347`** | — | — | — | — | **`385.2k`** | **`60.1 GB`** |
+
+### 7.2 Strict Drop-In Paper Ablation Tables (Zero `x0`, `1-Role` Strict Drop-In)
+
+1. **Table 1 — Iso-Dimension & Scaling Comparison (`0 x0, 1-Role`)**:
+   - `G=1, S=4` scalar readout (`+0.870%` FLOPs): `val@250 = 0.97888`, `val@500 = 0.89655` (cleanly beats `mHC` `1.0142 / 0.9096` and `Dense` `0.9953 / 0.9009` even at `G=1` scalar readout!).
+   - `G=24, S=4` (`+0.932%` FLOPs): `val@250 = 0.98247`, `val@500 = 0.89648`, **`394.9k tok/s`**, **`50.1 GB` VRAM**.
+   - `G=24, S=8` (`+0.937%` FLOPs): `val@250 = 0.97841`, `val@500 = 0.89607`, **`362.4k tok/s`**, **`52.9 GB` VRAM**.
+2. **Table 2 — Strict `2×2` Mechanism Synergy (`use_y_fb × use_rot`, `0 x0, 1-Role, G=24, S=4`)**:
+   - `M00` (Open-loop, No Rot): `val@250 = 0.98786` (`439.3k`, `47.5 GB`)
+   - `M01` (Open-loop, `SO(4)`): `val@250 = 0.98374` (`-0.00412`)
+   - `M10` (Closed-loop, No Rot): `val@250 = 0.99019` (`+0.00233` — sign flip without orthogonal carrier!)
+   - `M11` (Closed-loop + `SO(4)`): **`val@250 = 0.98247`** (**`-0.00539`**, superlinear `1 + 1 > 2` synergy!)
+3. **Table 3 — Five Residual Families Under Identical Closed-Loop $f(X, Y)$ (`0 x0`)**:
+   - `HC + CL` (unbounded spectrum, `126.8k / 111.1 GB`): `val@250 = 1.00157` (destabilized)
+   - `SimpleHC + CL` ($H_{\text{res}} = I$ no actuator, `189.5k / 89.9 GB`): `val@250 = 0.99812` (ineffective)
+   - `mHC + CL` (doubly-stochastic Sinkhorn, `127.4k / 111.1 GB`): `val@250 = 1.01084` (`-0.0033` vs open `mHC` `1.0142`)
+   - `Clean-CLB` (`SO(S)` + bounded rational carry): **`0.97234`–`0.97888`** (`2.7×–3.0×` faster, `-45 to -51 GB` VRAM!)
+4. **Table 4 — Atomic Component Ablations (`0 x0, 1-Role, G=24, S=4`)**:
+   - `ctrl_act="linear"` (zero MLP nonlinearity!): `val@250 = 0.98257` (virtually identical to `silu_rmsnorm` `0.98247`, refuting any nonlinear-MLP capacity confound!)
+   - `geo_only` (`0.99082`) & `sem_only` (`0.99208`) both trail joint `sem + geo` (`0.98247`) by `~0.008–0.010 BPB`.
+   - `scalar R` (`0.98154`) vs per-channel `R_c` (`0.98247` at `S=4`; per-channel wins by `-0.0021` at `S=8` `500` steps).
+
+### 7.3 Official 49.152B `--formal` Run (`clean_clb`, Launched 2026-12-22 08:39 CST, In Progress)
+
+- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `103/103` CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, official 8×H200 + CORE-22 32-shot smoke PASSED, `0` core NextTransformer edits.
+- **Execution**: `8× H200`, `--micro-batch 8 --eval-batch 8 --speedups exact --log-every 10 --rolling-every 1000 --rolling-keep 2 --formal --resume auto`, `BF_DIAG=0`, `CLB_TRITON=1`, `control_flow_audit relative_diff = 0.0`, steady-state **`343k tok/s`**, **`66.4 GB` VRAM**, `val@0 = 3.169118` (`smoke: false`). Uninterrupted 46,875-step run (~42.5h ETA).

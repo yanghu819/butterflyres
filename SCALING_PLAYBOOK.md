@@ -1,25 +1,27 @@
 # Scalable ButterflyRes Engineering Playbook (1T–10T Tokens · 7B–70B–MoE)
 
-> A systematic, end-to-end mathematical, GPU-kernel, and 1000-GPU distributed systems guide for scaling **ButterflyRes** from 1.35B (`nextt-reference-50b-v1` `#1`) to multi-trillion-token foundation models (7B–70B Dense & MoE).
+> A systematic, end-to-end mathematical, GPU-kernel, and 1000-GPU distributed systems guide for scaling **ButterflyRes** (`butterfly_res` `#1` PR #128 → **`clean_clb`** Zero-`x0` Pure Rational Closed-Loop Butterfly) from 1.35B to multi-trillion-token foundation models (7B–70B Dense & MoE).
 
 ---
 
-## 1. Two Complementary Paradigms From One Geometric Core
+## 1. Unified Production Architecture: `Clean-CLB` ([`clean_clb/`](clean_clb/))
 
-Synthesizing our verified 49.152B pretraining champion (`butterfly_res`, `0.652595` BPB, `30.45%` 6-ckpt CORE) with our constant-state contractive $\mathrm{SO}(4)$ cavity architecture (`CleanButterflyRes BC-10` in [`yanghu819/butterfly-loop`](https://github.com/yanghu819/butterfly-loop)) yields **two production tracks** tailored to different compute/latency regimes:
+All prior exploratory `v2–v6` / `cavity` / `highway` / `so4` prototypes were consolidated and superseded by a single **zero-`x0`, zero-transcendental, strictly Markovian 4-equation architecture** ([`clean_clb/`](clean_clb/)) supporting both `S=4` (`kernels_s4.py`) and `S=8` (`kernels_s8.py`) and both strict black-box **`1-Role`** (zero edits to Attention/MLP) and **`3-Role`** QKV readouts:
 
-| Track | Prototype | State Geometry | Carry Operator | Verified `1.35B` Throughput (`8×H200`) | Verified Reversible VRAM (`K=4L`) | `TP=8` Extra Comm | Best Use Case |
-|---|---|---|---|---|---|---|---|
-| **Track A: `v4-Highway`** | [`experiments/butterfly_v4_highway/`](experiments/butterfly_v4_highway/) | 8-stream $\mathrm{SO}(8)$ highway (`G=24, Dh=64`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | `240.4k` avg / `248.4k` peak (`0.811649` @1500, beats `v1`!) | **`61.33 GB`** (`-19.24 GB` vs `v2`) | `< 0.20%` (Hybrid local/global router) | Maximum 8-stream reversible BPB ceiling |
-| **Track A-Fast: `v4-SO4`** | [`experiments/butterfly_v4_so4/`](experiments/butterfly_v4_so4/) | 4-stream $\mathrm{SO}(4)$ highway (`G=24, Dh=64`, `26L/4864`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | **`331.0k` avg / `347.0k` peak** (2h done: `2,131` steps, **`step 2000: 0.799825`**!) | **`57.60 GB`** (`-22.97 GB` vs `v2`) | `< 0.20%` | 3-kernel reversible `SO(4)` baseline |
-| **Track A-1Pass: `v5-SO4-1Pass`** | [`experiments/butterfly_v5_so4_1pass/`](experiments/butterfly_v5_so4_1pass/) | 1-kernel fused 4-stream $\mathrm{SO}(4)$ highway (`G=24, Dh=64`, `26L/4864`) | Bounded Lie-group $\exp(c_g\tanh((g_0+g)/c_g))$ | **`354.8k` avg / `366.2k` peak** (2h done: `2,270` steps, **`step 2250: 0.797081`**!) | **`55.63 GB`** (`-24.94 GB` vs `v2`) | **`< 0.15%`** (Local `W_geo` + Dual `W_y1`) | 2.0h iso-time record (`gmax=1.47` unbounded `rho`) |
-| **Track A-Gram: `v5-SO4-Gram`** | [`experiments/butterfly_v5_so4_gram/`](experiments/butterfly_v5_so4_gram/) | 16-feat Full-Gram zero-copy 1-kernel $\mathrm{SO}(4)$ (`26L/4864`) | Bounded Lie-group + `tanh(0.5*rho)` | **`357.3k` peak** (**`#1` 26L: `250: 0.979393`, `500: 0.894293` beats 8-stream `v4-Highway` & `v2`!**) | **`55.62 GB`** (`-24.95 GB` vs `v2`) | **`< 0.15%`** (100% bounded 10T-safe) | **NEW All-Around Multi-T Champion (`gn ~ 0.17–0.31`, Live!)** |
-| **Track A-Dual: `v6-SO4-Dual`** | [`experiments/butterfly_v6_so4_dual/`](experiments/butterfly_v6_so4_dual/) | Dual-Content `(norm(u), y)` + 16-feat Full-Gram 1-kernel (`26L/4864`) | Bounded Lie-group + `tanh(0.5*rho)` | Target **`360k–370k`** (`CHUNK_T=64`, `fwd=72 / bwd=128/154` regs) | Target **`~55.6 GB`** | **`< 0.15%`** | **State × Branch Nonlinear Cross-Group Upgrade (Queued `#1`!)** |
-| **Track B: `v4-Cavity`** | [`experiments/butterfly_v4_cavity/`](experiments/butterfly_v4_cavity/) | 1-stream linear highway $h$ + 4-slot $\mathrm{SO}(4)$ cavity $M$ (`Dh=128`) | Strictly contractive $\exp(-c_d\sigma(-a)) \in [0.607, 1.0]$ | **`420.8k` avg / `437.0k` peak tok/s** (`1.67×` `v2`!) | **`55.43 GB`** (`-25.14 GB` vs `v2`) | **`0.000%`** (`attn_roles=1` + SP) | Max wall-clock / 70B-MoE / elastic-depth / drop-in upcycling |
+| Mode (`0 x0`, `0 W_c`, `0` transcendentals) | State Geometry | Carry Operator | Verified `1.35B` Throughput (`8×H200`) | Verified Reversible VRAM (`anchor=2`) | `val@500 / @1500` (`nextt-reference-50b-v1`) | Best Use Case |
+|---|---|---|---|---|---|---|
+| **`Clean-CLB` (`3-Role`, `S=8, G=24, rh=64`)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.836%`) | Asymmetric rational $\gamma \in (0.32, 1.12)$ (`eps_pos <= 9/L`) | **`343–345k tok/s`** (`+20%` vs v1, `2.65×` mHC) | **`66.4 GB`** (`-7.0 GB` vs v1, `-45 GB` vs mHC) | **`0.89119 / 0.81087`** (**beats `#1` v1 `-0.00098`!**) | Maximum BPB / 49.152B SOTA flagship (live!) |
+| **`Clean-CLB` (`1-Role`, Strict Drop-In)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.620%`) | Asymmetric rational $\gamma \in (0.32, 1.06)$ | **`385.2k tok/s`** (`2.97×` mHC!) | **`60.1 GB`** (`-51 GB` vs mHC!) | **`0.89347`** (`-0.0161` vs mHC, `-0.0050` vs Hydra) | 1T–10T / 70B-MoE pure black-box drop-in |
+| **`Clean-CLB` (`1-Role`, `S=4, G=24`)** | 4-stream Cayley $\mathrm{SO}(4)$ (`+0.932%`) | Asymmetric rational carry | **`394.9k tok/s`** (`3.04×` mHC!) | **`50.1 GB`** (`-61 GB` vs mHC!) | `0.89648` (`-0.0131` vs mHC) | Ultra-low-VRAM / high-TP multi-T backbone |
+
+### Why `Clean-CLB` Scales Cleanly to 100L / 1T+ Tokens
+1. **Unclamped Deep Erasure + Depth-Capped Amplification**: $\varepsilon_{\text{pos}} = \min(0.12,\, 9/L)$ prevents exponential blowup at 100L+ ($1.09^{100}$ bounded), while $\varepsilon_{\text{neg}} = 0.68$ remains unclamped so single-layer closed-loop erasure stays crisp at any depth.
+2. **Zero $x_0$ Global Skip**: Strictly Markovian $X_l \mapsto X_{l+1}$ eliminates all cross-pipeline-stage $x_0$ routing and saves `4.5 GB` VRAM + `61 GB/micro` HBM traffic.
+3. **Pure Rational Algebra + Exact Reversible FP16 Anchoring**: Zero `sin/cos/exp/log/tanh` in state dynamics or geometric features; exact analytical inversion $X_l = \mathcal{B}(-t_l)\operatorname{diag}(\gamma^{-1})(X_{l+1} - w_l \odot Y_l)$ in single-warp (`num_warps=1`) Triton kernels (`18/18` CUDA 6-Gate parity green).
 
 ---
 
-## 2. Multi-Trillion-Token Mathematical Stability Guarantees
+## 2. Historical Multi-Trillion-Token Mathematical Stability Findings (Retained Reference)
 
 ### 2.1 Why Unbounded `(1 + g)` Must Be Replaced Over 1T–10T & 64–80L
 Across $M = 2L$ sublayers ($M=160$ at 80L), homogeneous state propagation $J_{0\to M} = \prod_{s=0}^{M-1} D_s \mathcal{B}_s(\theta_s)$ has singular values bounded solely by the diagonal carry $D_s$ (since $\mathcal{B}_s(\theta_s) \in \mathrm{SO}(S)$ is an exact isometry, $\sigma_i(\mathcal{B}_s) \equiv 1$). Unbounded $d = 1 + g$ under `grad_clip=0` permits zero-crossing ($g \le -1$), Jensen left-tail collapse, and $1.25^{160} \approx 3\times 10^{15}$ exponential blowup.

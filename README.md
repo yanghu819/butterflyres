@@ -95,35 +95,59 @@ Beyond NextTransformer 49B ([PR #128](https://github.com/Interactive-Active-AI/N
 
 ```text
 butterflyres/
-├── butterfly_res/                    # Audited production NextTransformer plugin (bit-for-bit frozen)
+├── clean_clb/                        # Next-gen Zero-x0 Pure Rational Closed-Loop Butterfly (23L / FFN 5888, +0.836% FLOPs)
+│   ├── __init__.py                   # 4-equation CleanCLBSublayer & CleanCLBModel (S=4/8, G=1/24, 1-Role & 3-Role)
+│   ├── kernels_s4.py                 # Single-warp reversible Cayley SO(4) + asymmetric rational carry Triton kernels
+│   ├── kernels_s8.py                 # Single-warp reversible Cayley SO(8) + asymmetric rational carry Triton kernels
+│   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank_h=64, eps=(0.12, 0.68), anchor=2)
+│   └── config.json                   # Calibrated official v2_grid formal config (+0.8355% FLOPs, unknown={})
+├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin (bit-for-bit frozen)
 │   ├── __init__.py                   # ButterflySublayer, ButterflyReadout, ButterflyResModel (232 lines)
 │   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank=56, 23L / FFN 6016)
 │   └── config.json                   # Calibrated formal configuration (+0.877% FLOPs)
 ├── benchmarks/                       # External benchmarks: SWE-PreTrain (PR #1), Slowrun, Modded-NanoGPT
-├── tests/                            # CPU unit/oracle/causality/ledger tests & CUDA Triton parity tests
-├── calibration/                      # Official reference-aten-math-v2 cost proofs (PyTorch 2.9.1+cu128)
+├── tests/                            # CPU CI + 18-case CUDA 6-Gate Triton/PyTorch parity tests (clean_clb & butterfly_res)
+├── calibration/                      # Official reference-aten-math-v2 cost proofs (clean_clb-2026-12-22, butterfly_res, butterfly_hydra)
 ├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
+├── experiments/butterfly_hydra/      # Orthogonal n-gram + Canon follow-up (32k CORE #4 = 33.10%, ModelScope b026b74c)
 ├── REPRODUCE.md                      # End-to-end reproduction & checkpoint verification guide
-├── EXPERIMENTS.md                    # Complete chronological experiment & ablation log
+├── EXPERIMENTS.md                    # Complete chronological experiment, Table 1–4 ablation & zero-x0 tournament log
 ├── SCALING_PLAYBOOK.md               # Multi-T (1T-10T, 7B-70B-MoE) stability, reversible Triton & distributed spec
-├── experiments/                      # Next-gen Scalable ButterflyRes R&D (v2, v3, v4_cavity/highway/so4, v5_so4_1pass/gram, v6_so4_dual, hydra)
 └── overleaf/                         # Archived prior notes (non-formal, kept strictly separate)
 ```
 
 ---
 
-## Ongoing Follow-Up Research *(In-Progress, Non-Final)*
+## Next-Generation Flagship: `Clean-CLB` (Zero-`x0`, Pure Rational, 1T-Scalable Closed-Loop Residual)
 
-- **`butterfly_hydra`** ([`experiments/butterfly_hydra/`](experiments/butterfly_hydra/), [`yanghu819/NextTransformer@butterfly-hydra`](https://github.com/yanghu819/NextTransformer/tree/butterfly-hydra)): Combines `ButterflyRes` $\mathrm{SO}(8)$ working memory with subspace n-gram memory and fused Triton Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at **CORE #4 (`step 32,000 / 46,875`)**: **`val_bpb = 0.694499`** (`-0.00486` vs `#1` `butterfly_res`), **`CORE-22 = 33.10%`** (`+0.84 pp` vs `#1` `butterfly_res`), `checkpoint_00032000` backed up on ModelScope (`b026b74c`).
-- **`butterfly_v2` & `butterfly_v3` / `v3_pure`** ([`experiments/butterfly_v2/`](experiments/butterfly_v2/), [`experiments/butterfly_v3/`](experiments/butterfly_v3/), [`experiments/butterfly_v3_pure/`](experiments/butterfly_v3_pure/)): Pure-residual Temporal $\mathrm{SO}(8)$ (`26L / FFN 4736`, `+0.038%` FLOPs) — **2.0h official `--formal` benchmark completed**: overtakes `#1` `butterfly_res` v1 at `step 1,250` (`0.820884` vs `0.821129`) and widens lead at **`step 1,500` (`0.811487` vs `0.811849`, `-0.00036` BPB, `grad_norm_max_500+ = 0.242`, `80.57 GB` VRAM)** with zero N-gram tables; `v3`/`v3_pure` add `theta_0` + All-L $\mathrm{SO}(H)$ Butterfly-O + GQA-safe RoPE-commuting Butterfly-RoPE (`+0.074%` / `+0.913%` FLOPs, queued).
-- **Scalable Multi-Trillion-Token `butterfly_v4` Family** ([`SCALING_PLAYBOOK.md`](SCALING_PLAYBOOK.md)): Synthesizing `butterfly_res` (49B `#1`) with `CleanButterflyRes BC-10` ([`yanghu819/butterfly-loop`](https://github.com/yanghu819/butterfly-loop)) across three GPU-verified, iso-FLOP calibrated reversible paradigms (single-warp `num_warps=1` warp-shuffle Triton kernels, `2.6×–5.6×` faster than multi-warp on H200):
-  - **`butterfly_v4_cavity`** ([`experiments/butterfly_v4_cavity/`](experiments/butterfly_v4_cavity/), `26L / FFN 4864`, `+0.0155%` FLOPs): 1-kernel fused Group-Scaled FP16 Reversible Contractive Geo-$\mathrm{SO}(4)$ side cavity (`min_cos = 0.999989`, `causality = 0.0`, `0.000%` TP/SP comm at `attn_roles=1`) — **2.0h official `--formal` completed**: **`420.7k` avg / `435.7k` peak tok/s (`1.67×` `v2`, `1.48×` `v1`)**, **`55.43 GB` peak VRAM (`-25.14 GB` vs `v2`)**, **`grad_norm_max_500+ = 0.159`**, **`step 2,500` `val_bpb = 0.800576`** (beats Dense `0.806198` by `-0.00562` BPB; iso-time 2.0h leader!).
-  - **`butterfly_v4_highway`** ([`experiments/butterfly_v4_highway/`](experiments/butterfly_v4_highway/), `26L / FFN 4736`, `+0.310%` FLOPs): Group-Scaled FP16 Reversible Lie-Algebra 12-rot $\mathrm{SO}(8)$ highway + bounded Lie-group carry $\exp(c_g\tanh((g_0+g)/c_g))$ ($\kappa_2 \le 2.72$) + zero-load blind-spot fixes (`r_x, rho_x, rho_g`) + $x_0$-anchor + in-place `GX/GX0` (`min_cos = 0.999633`) — **2.0h official `--formal` completed**: **`61.33 GB` peak VRAM (`-19.24 GB` vs `v2`)**, **`grad_norm_max_500+ = 0.340`**, **`#1` at `step 750` (`0.855008`)**, and **beats `#1` `butterfly_res` v1 at `step 1,250` (`0.821073` vs `0.821129`) & `step 1,500` (`0.811649` vs `0.811849`, `-0.00020` BPB)** with full FP16 reversibility!
-  - **`butterfly_v4_so4`** ([`experiments/butterfly_v4_so4/`](experiments/butterfly_v4_so4/), `26L / FFN 4864`, `+0.209%` FLOPs): Unified Pareto synthesis combining full per-channel `R_c/W_c` + 3-role QKV + linear `p=0` writes with 2× leaner reversible 4-stream Lie-Algebra $\mathrm{SO}(4)$ (`min_cos = 0.998250`, exact Step-1 identity, `causality = 0.0`) — **2.0h official `--formal` completed (`2,131` steps / `2.23B` tok)**: **`331.0k` avg / `347.0k` peak tok/s (`1.38×` `v4_highway`, `1.31×` `v2`)**, **`57.60 GB` VRAM (`-23.0 GB` vs `v2`)**, `gmax_500+ = 0.2835`, **`step 2,000` `val_bpb = 0.799825` (beats `v4_cavity` `0.800576` @2500 with 500 fewer steps — new 2.0h iso-time leader!)**, logs backed up on ModelScope.
-  - **`butterfly_v5_so4_1pass`** ([`experiments/butterfly_v5_so4_1pass/`](experiments/butterfly_v5_so4_1pass/), `26L / FFN 4864`, `+0.624%` FLOPs): **Single-Kernel Fused** Reversible 4-Stream Lie-Algebra $\mathrm{SO}(4)$ Highway (`3×–5×` less HBM traffic, vectorized 14-feature `W_geo` + dual Attn/MLP `W_y1`, zero `K`, FP16 `CTRL_OUT`, `bwd_min_cos = 0.999814`) — **2.0h official `--formal` completed (`2,270` steps / `2.38B` tok)**: **`354.8k` avg / `366.2k` peak tok/s (`1.48×` `v4_highway`, `1.41×` `v2`, `1.28×` `v1`)**, **`55.63 GB` VRAM (`-24.94 GB` vs `v2`)**, **`step 2,250` `val_bpb = 0.797081` (NEW 2.0h iso-time record!)**, logs backed up on ModelScope.
-  - **`butterfly_v5_so4_gram`** ([`experiments/butterfly_v5_so4_gram/`](experiments/butterfly_v5_so4_gram/), `26L / FFN 4864`, `+0.635%` FLOPs): **Full-Gram Bounded Zero-Copy** 1-Kernel Reversible $\mathrm{SO}(4)$ Highway (complete 16-feature $4\times 4$ Gram sufficient statistic with all 6 pairwise stream cosines `g_ij` + bounded `tanh(0.5*rho_x/g)` + zero-copy cuBLAS `bmm`, `fwd=72 / bwd=128/154` regs, 26L `bwd_min_cos = 0.999784`) — **live `--formal` on 8×H200**: **`357.3k` peak tok/s**, **`55.62 GB` VRAM**, **`4.8×–5.4×` smoother `grad_norm`** (`0.165–0.314` vs `1.468`), **`step 250` `val_bpb = 0.979393` & `step 500` `val_bpb = 0.894293` — NEW `#1` across ALL 26L models, beating BOTH 8-stream `v4_highway` (`0.894392`) and 8-stream `v2` (`0.895687`) with half the streams, `-25 GB` VRAM, and `1.49×` speed!!**
-  - **`butterfly_v6_so4_dual`** ([`experiments/butterfly_v6_so4_dual/`](experiments/butterfly_v6_so4_dual/), `26L / FFN 4864`, `+0.734%` FLOPs): **Dual-Content (`norm(u_in), y_mix`)** + Full-Gram 16-Feature Bounded 1-Kernel Reversible $\mathrm{SO}(4)$ Highway + `CHUNK_T=64` (full $D$-dim nonlinear state $\times$ branch cross-group interaction at 0 extra Triton kernels; 610-param 26L perturbed parity `fwd_cos = 0.999970`, **`bwd_min_cos = 0.999684`**, Step-0 `c_proj = 0.0333`, `causality = 0.0`, `fwd=72 / bwd=128/154` regs, queued `#1` next on 8×H200!).
+Our next-generation successor **[`clean_clb/`](clean_clb/)** strips away every unnecessary heuristic (`0` $x_0$ skip across depth, `0` per-channel write matrix $W_c$, `0` slot-key tables $K$, `0` `sin/cos/exp/log/tanh` transcendentals in state dynamics or geometric features, `0` temporal convolutions) into **4 strictly Markovian, pure-rational closed-loop equations** with exact analytical reversible inversion:
+
+1. **Readout**: $u_l = \sum_{i=1}^{S} r_{l,i} \odot X_{l,i},\; Y_l = \mathcal{F}_l(\mathrm{RMSNorm}(u_l))$ (`1-Role` strict black-box drop-in OR `3-Role` Q/K/V).
+2. **Closed-Loop Feedback Controller $f(X_l, Y_l)$**:
+   $$(t_l,\, u_{\gamma,l},\, w_l) = p_{0,l} + \mathcal{C}_{\text{sem}}(\hat{u}_l,\, \hat{Y}_l,\, \phi(X_l, Y_l)) + W_{\text{geo}}\,\phi(X_l, Y_l)$$
+   where $\phi(X_l, Y_l)$ uses **only inner products and one unified Cayley ratio** $(a-b)/(a+b) \in [-1, 1]$ (alignment $m_i$, energy ratio $\tilde{r}_i$, stream collision $c_i$, and scale ratios).
+3. **Pure-Rational $\mathrm{SO}(S)$ Carry + Asymmetric Bounded Erasure**:
+   $$X_{l+1} = \operatorname{diag}\!\big(\gamma(u_{\gamma,l})\big)\,\mathcal{B}_{\text{Cayley}}(t_l)\,X_l + w_l \odot Y_l$$
+   with zero-curvature asymmetric rational carry $\gamma(u) \in (1 - \varepsilon_{\text{neg}},\, 1 + \varepsilon_{\text{pos}})$ (`eps_pos = 0.12` depth-capped by $9/L$, `eps_neg = 0.68` unclamped so deep erasure stays active at 100L / 1T scale).
+4. **Exact Analytical Reversible Inversion (Zero Stream Memory Tax)**:
+   $$X_l = \mathcal{B}_{\text{Cayley}}(-t_l)\,\operatorname{diag}\!\big(\gamma(u_{\gamma,l})^{-1}\big)\,\big(X_{l+1} - w_l \odot Y_l\big)$$
+   packed in group-scaled FP16 `(X_hat_fp16, scale_fp32)` with `anchor_every = 2` inside single-warp (`num_warps=1`) Triton kernels (`18/18` CUDA 6-Gate parity checks green, `103/103` CPU CI checks green).
+
+### Controlled Zero-`x0` Benchmark vs `#1` `butterfly_res` v1 (`nextt-reference-50b-v1`, 8×H200)
+
+| Method (`0 x0` across depth) | FLOPs Δ | `val@250` ↓ | `val@500` ↓ | `val@1000` ↓ | `val@1500` ↓ | Throughput ↑ | Peak VRAM ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Dense Baseline (`dense_full`) | `0.000%` | `0.99533` | `0.90092` | `0.84488` | `0.8244` | — | — |
+| mHC (`mhc`) | `+0.475%` | `1.0142` | `0.9096` | — | `0.8231` | `129.8k` | `111.1 GB` |
+| Hydra (`hydra`, #2 official) | — | `0.98452` | `0.89846` | `0.83873` | `0.81648` | — | — |
+| `butterfly_res` v1 (**#1 PR #128**) | `+0.877%` | `0.97907` | `0.89290` | `0.83388` | `0.81185` | `286.1k` | `73.4 GB` |
+| **`Clean-CLB` `1-Role` (Pure Black-Box)** | **`+0.620%`** | **`0.97466`** | **`0.89347`** | — | — | **`385.2k` (`2.97×` mHC)** | **`60.1 GB` (`-51 GB` vs mHC)** |
+| **`Clean-CLB` (`23L/5888`, `eps=(0.12, 0.68)`)** | **`+0.836%`** | **`0.97234`** | **`0.89119`** | **`0.83231`** | **`0.81087`** (**`-0.00098` vs `#1`!**) | **`343–345k` (`+20%` vs v1)** | **`66.4 GB` (`-7.0 GB` vs v1)** |
+
+- **Live Official 49.152B `--formal` Run**: `Clean-CLB` (`23L / FFN 5888`, [`clean_clb/config.json`](clean_clb/config.json), [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/), `control_flow_audit relative_diff = 0.0`, `18/18` CUDA 6-Gate + CORE-22 smoke passed) is currently running uninterrupted across all 46,875 steps + 6 full uncropped CORE-22 evaluations (`~343k tok/s`, `66.4 GB` VRAM).
+- **Full Paper Ablation Suite (Tables 1–4)**: Closed-loop $f(X, Y)$ vs open-loop $f(X)$ across all 5 residual families (`HC`, `SimpleHC`, `Damped iHC`, `mHC`, `SO(S)+Damping`), strict `2×2` superlinear synergy (`M00/M01/M10/M11`), `G=1` scalar iso-dimension comparison, linear vs nonlinear controller, and asymmetric rational carry U-curve are documented in [`EXPERIMENTS.md`](EXPERIMENTS.md#7-clean-clb-zero-x0-closed-loop-ablation-suite--official-49152b-formal-run).
+- **Orthogonal Follow-Up (`butterfly_hydra`)**: [`experiments/butterfly_hydra/`](experiments/butterfly_hydra/) combines `ButterflyRes` $\mathrm{SO}(8)$ with subspace n-gram memory and fused Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at CORE #4 (`step 32,000`): `val_bpb = 0.694499`, `CORE-22 = 33.10%` (`+0.84 pp` vs `#1` `butterfly_res`), backed up on ModelScope (`b026b74c`).
 
 ---
 

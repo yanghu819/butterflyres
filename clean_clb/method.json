@@ -1,0 +1,41 @@
+{
+  "name": "clean_clb",
+  "family": "residual",
+  "title": "Clean Closed-Loop Butterfly Residual (Clean-CLB)",
+  "options": {
+    "streams": 8,
+    "groups": 24,
+    "attn_roles": 3,
+    "read_mode": "channel",
+    "rank_h": 64,
+    "ctrl_act": "silu_rmsnorm",
+    "use_geo": true,
+    "use_wphi": true,
+    "use_y_fb": true,
+    "use_rot": true,
+    "eps_gamma": 0.12,
+    "eps_neg": 0.68,
+    "anchor_every": 2
+  },
+  "debug_options": {
+    "streams": 8,
+    "groups": 8,
+    "attn_roles": 3,
+    "read_mode": "channel",
+    "rank_h": 24,
+    "ctrl_act": "silu_rmsnorm",
+    "use_geo": true,
+    "use_wphi": true,
+    "use_y_fb": true,
+    "use_rot": true,
+    "eps_gamma": 0.12,
+    "eps_neg": 0.68,
+    "anchor_every": 2
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 5888,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
