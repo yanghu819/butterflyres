@@ -1,10 +1,68 @@
-# 100% Reproduction & Verification Guide (`butterfly_res`)
+# 100% Reproduction & Verification Guide (`clean_clb` & `butterfly_res`)
 
-This document gives every command, cryptographic fingerprint, and public download path required to independently verify or reproduce the audited **ButterflyRes** 49.152B formal run (`nextt-reference-50b-v1`, seed 42).
+This document gives every command, cryptographic fingerprint, and public download path required to independently verify or reproduce both:
+- **`Clean-CLB` (`clean_clb/`)** — our next-generation Zero-`x0`, Pure Rational Closed-Loop Butterfly Residual (`23L / FFN 5888`, `+0.8355%` FLOPs, live 49.152B `--formal` run at `step 30,090+`, `344k tok/s`, `66.4 GB` VRAM), and
+- **`ButterflyRes` (`butterfly_res/`)** — our frozen, audited `#1` NextTransformer PR #128 49.152B formal run (`0.652595` final BPB, `36.76%` CORE-22).
 
 ---
 
-## 1. Software Stack & Cryptographic Fingerprints
+## 0. Quick Reproduction of `Clean-CLB` (Next-Gen Flagship)
+
+### Cryptographic Fingerprints (`nextt-reference-50b-v1`, `PyTorch 2.9.1+cu128`, `Triton 3.5.1`)
+
+| Field | Exact Value |
+|---|---|
+| `protocol_hash` | `f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc` |
+| `model_hash` | `ddc7f90ac183099d8bb8c053e16424afc25620db29ef6a9d59bf553c66cc249e` |
+| `method_source_hash` | `f632a58fe08e11586ea1c9b2382e5d335c672103ce3e615a36033ef9f84dcf91` |
+| `science_hash` | `526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff` |
+| `clean_clb/__init__.py` SHA-256 | `c2c48ae3973a91f2a6a92fe8f59c03a6e8b42c0b9ccb4db5979d426e5ce6d451` |
+| `clean_clb/kernels_s4.py` SHA-256 | `b6ec3279d8d275928c2e5d34e2e7bbb396aad4bc5287233881901ead7f24713c` |
+| `clean_clb/kernels_s8.py` SHA-256 | `d0502f745eb4d5c8133d3f17be5555e03dc83debfe6ac9eaf5a5813af7db8cbe` |
+| `clean_clb/method.json` SHA-256 | `6ea803cf58190ee25057d342b6ecfc9aa302b96548f4c146cdd4c1869b92dd79` |
+| `clean_clb/config.json` SHA-256 | `42d41eea62eae1420a707c980c097586ace7931d0866fbd1aa406946efe4d39e` |
+| Official Cost Audit | `4.711437 GFLOPs/tok` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED |
+
+### Install, Calibrate, Test & Train `Clean-CLB` on Official NextTransformer (`main @ a0fceef`)
+
+```bash
+# 1. Drop clean_clb into upstream NextTransformer (zero core edits!)
+cp -R clean_clb /path/to/NextTransformer/nexttransformer/methods/clean_clb
+cp tests/test_clean_clb.py /path/to/NextTransformer/tests/test_clean_clb.py
+cp clean_clb/config.json /path/to/NextTransformer/configs/residual/clean_clb.json
+cp -R calibration/clean_clb-2026-12-22 /path/to/NextTransformer/evidence/costs/clean_clb-2026-12-22
+
+# 2. Run CPU CI (103 passed, 18 skipped) + 18-case CUDA 6-Gate Triton parity
+cd /path/to/NextTransformer
+CUDA_VISIBLE_DEVICES="" python -m pytest -q tests/test_clean_clb.py tests/test_configs.py tests/test_plugins.py
+CUDA_VISIBLE_DEVICES=0 python tests/test_clean_clb.py   # -> ALL_18_CLEAN_CLB_FINAL_6GATE_CHECKS_PASSED
+
+# 3. Launch official 49.152B --formal run (8x H200: ~344k tok/s, 66.4 GB VRAM, ~42h)
+CLB_TRITON=1 BF_DIAG=0 torchrun --standalone --nproc_per_node=8 \
+  -m nexttransformer.train \
+  --config configs/residual/clean_clb.json \
+  --site-config site.local.json \
+  --micro-batch 8 --eval-batch 8 --speedups exact \
+  --log-every 10 --rolling-every 1000 --rolling-keep 2 \
+  --output /path/to/output/clean_clb_formal_49b \
+  --formal --resume auto
+```
+
+### Public ModelScope Checkpoints & 48-Run Ablation Suite (`torushy/butterflyres`)
+
+```bash
+# Download 48-run Paper Tables 1–4 & Zero-x0 ablation raw metrics (commit e6318d57)
+modelscope download --model torushy/butterflyres \
+  --include "experiments/clean_clb_ablations/*" --local_dir ./clean_clb_artifacts
+
+# Download live 49.152B formal milestone checkpoints (8k: 7629aa55, 16k: f1adc34e, 24k: b829757a) + meta
+modelscope download --model torushy/butterflyres \
+  --include "runs/clean_clb_formal_49b/meta/*" --local_dir ./clean_clb_artifacts
+```
+
+---
+
+## 1. Frozen `#1` PR #128 (`butterfly_res`) Software Stack & Cryptographic Fingerprints
 
 - **Framework & Hardware Software**: `PyTorch 2.9.1+cu128`, `CUDA 12.8`, `NCCL 2.27.5`, `Triton 3.5.1`, BF16, SDPA attention, `--speedups exact`.
 - **Protocol & Artifact Fingerprints**:

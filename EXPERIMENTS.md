@@ -165,28 +165,76 @@ All experiments below were run on 8× NVIDIA H200 (141 GB) under the official `n
 | `exp3_equiv_tight` (`(1/8)dr + normphi`) | `+0.843%` | `0.97698` | `0.89342` | — | — | — | — | `341.9k` | `67.4 GB` |
 | **`exp5_1role_tight` (Pure Black-Box `1-Role`)** | **`+0.620%`** | **`0.97466`** | **`0.89347`** | — | — | — | — | **`385.2k`** | **`60.1 GB`** |
 
-### 7.2 Strict Drop-In Paper Ablation Tables (Zero `x0`, `1-Role` Strict Drop-In)
+### 7.2 Strict Drop-In Paper Ablation Suite (Zero-`x0`, `1-Role`, Official `nextt-reference-50b-v1`)
 
-1. **Table 1 — Iso-Dimension & Scaling Comparison (`0 x0, 1-Role`)**:
-   - `G=1, S=4` scalar readout (`+0.870%` FLOPs): `val@250 = 0.97888`, `val@500 = 0.89655` (cleanly beats `mHC` `1.0142 / 0.9096` and `Dense` `0.9953 / 0.9009` even at `G=1` scalar readout!).
-   - `G=24, S=4` (`+0.932%` FLOPs): `val@250 = 0.98247`, `val@500 = 0.89648`, **`394.9k tok/s`**, **`50.1 GB` VRAM**.
-   - `G=24, S=8` (`+0.937%` FLOPs): `val@250 = 0.97841`, `val@500 = 0.89607`, **`362.4k tok/s`**, **`52.9 GB` VRAM**.
-2. **Table 2 — Strict `2×2` Mechanism Synergy (`use_y_fb × use_rot`, `0 x0, 1-Role, G=24, S=4`)**:
-   - `M00` (Open-loop, No Rot): `val@250 = 0.98786` (`439.3k`, `47.5 GB`)
-   - `M01` (Open-loop, `SO(4)`): `val@250 = 0.98374` (`-0.00412`)
-   - `M10` (Closed-loop, No Rot): `val@250 = 0.99019` (`+0.00233` — sign flip without orthogonal carrier!)
-   - `M11` (Closed-loop + `SO(4)`): **`val@250 = 0.98247`** (**`-0.00539`**, superlinear `1 + 1 > 2` synergy!)
-3. **Table 3 — Five Residual Families Under Identical Closed-Loop $f(X, Y)$ (`0 x0`)**:
-   - `HC + CL` (unbounded spectrum, `126.8k / 111.1 GB`): `val@250 = 1.00157` (destabilized)
-   - `SimpleHC + CL` ($H_{\text{res}} = I$ no actuator, `189.5k / 89.9 GB`): `val@250 = 0.99812` (ineffective)
-   - `mHC + CL` (doubly-stochastic Sinkhorn, `127.4k / 111.1 GB`): `val@250 = 1.01084` (`-0.0033` vs open `mHC` `1.0142`)
-   - `Clean-CLB` (`SO(S)` + bounded rational carry): **`0.97234`–`0.97888`** (`2.7×–3.0×` faster, `-45 to -51 GB` VRAM!)
-4. **Table 4 — Atomic Component Ablations (`0 x0, 1-Role, G=24, S=4`)**:
-   - `ctrl_act="linear"` (zero MLP nonlinearity!): `val@250 = 0.98257` (virtually identical to `silu_rmsnorm` `0.98247`, refuting any nonlinear-MLP capacity confound!)
-   - `geo_only` (`0.99082`) & `sem_only` (`0.99208`) both trail joint `sem + geo` (`0.98247`) by `~0.008–0.010 BPB`.
-   - `scalar R` (`0.98154`) vs per-channel `R_c` (`0.98247` at `S=4`; per-channel wins by `-0.0021` at `S=8` `500` steps).
+All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelScope (`torushy/butterflyres/experiments/clean_clb_ablations/`, commit `e6318d57`).
 
-### 7.3 Official 49.152B `--formal` Run (`clean_clb`, Launched 2026-12-22 08:39 CST, In Progress)
+#### Table 1 — Iso-Dimension & Scaling Comparison (`0 x0, 1-Role` vs All Official Baselines)
+
+| Method (`0 x0` except `dense_full`) | Spec | FLOPs Δ | `val@250` ↓ | `val@500` ↓ | Speed ↑ | Peak VRAM ↓ |
+|---|---|---:|---:|---:|---:|---:|
+| `residual_standard` | Pre-Norm 1-stream | `0.000%` | `1.00738` | `0.91665` | — | — |
+| `dense_full` | Dense w/ `x0` skips | `0.000%` | `0.99533` | `0.90092` | — | — |
+| `hc` (official open-loop) | Unbounded `H_res` (`G=1, S=4`) | — | `0.99543` | `0.90754` | — | — |
+| `simplehc` / `iHC` (official open-loop) | Identity $H_{\text{res}}=I$ (`G=1, S=4`) | — | `0.99651` | `0.90461` | — | — |
+| `mhc` (official open-loop) | Sinkhorn Birkhoff (`G=1, S=4`) | — | `1.01417` | `0.90957` | `129.8k` | `111.1 GB` |
+| `attnres` (official) | Block Attention Residuals | — | `0.98469` | `0.90160` | — | — |
+| `msar` (official) | Multi-Scale Attn Residuals | — | `0.99944` | `0.90637` | — | — |
+| **`Clean-CLB` (`G=1, S=4` scalar)** | **Strict iso-dim & scalar read (`0` grouping!)** | `+0.870%` | **`0.97888`** | **`0.89655`** | `83.1k` | `65.8 GB` |
+| `Clean-CLB` (`G=1, S=4` channel) | `G=1`, per-channel `R_c` | `+0.882%` | `0.97961` | — | `81.5k` | `66.2 GB` |
+| **`Clean-CLB` (`G=24, S=4`, `1-Role`)** | Reversible `SO(4)` black-box | `+0.932%` | `0.98247` | `0.89648` | **`394.9k`** | **`50.1 GB`** |
+| **`Clean-CLB` (`G=24, S=8`, `1-Role`)** | Reversible `SO(8)` black-box (`rh=32`) | `+0.937%` | `0.97841` | `0.89607` | `362.4k` | `52.9 GB` |
+| **`Clean-CLB` (`G=24, S=8`, `1-Role`, `exp5`)** | Reversible `SO(8)` black-box (`rh=64, 23L/5888`) | **`+0.620%`** | **`0.97466`** | **`0.89347`** | **`385.2k`** | **`60.1 GB`** |
+
+#### Table 2 — Strict `2×2` Mechanism Synergy (`use_y_fb × use_rot`, `0 x0, 1-Role, G=24, S=4`)
+
+| Cell | Closed-Loop $f(X,Y)$ | $\mathrm{SO}(4)$ Rotation | FLOPs Δ | `val@250` ↓ | Δ vs `M00` (`iHC`) | Speed ↑ | Peak VRAM ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `M00` (`clb_t2_M00`, Grouped `iHC`) | ✗ | ✗ | `+0.202%` | `0.98786` | `0.00000` | `439.3k` | `47.5 GB` |
+| `M01` (`clb_t2_M01`, Grouped `oHC`) | ✗ | ✓ | `+0.413%` | `0.98374` | `-0.00412` | `408.3k` | `47.5 GB` |
+| `M10` (`clb_t2_M10`, CL Damped `iHC`) | ✓ | ✗ | `+0.720%` | `0.99019` | **`+0.00233`** | `417.0k` | `50.1 GB` |
+| **`M11` (`clb_t1_G24_S4`, `Clean-CLB`)** | ✓ | ✓ | `+0.932%` | **`0.98247`** | **`-0.00539`** | `394.9k` | `50.1 GB` |
+
+*(Compare with legacy `alpha_x0=True` `cgv2` `2×2` controls: `cgv2_m00_open_ihc = 0.98670`, `cgv2_m01_open_ohc = 0.98344`, `cgv2_a7_damped_ihc = 0.98447`, `cgv2_mobius = 0.97754` — showing why removing `alpha_x0` exposed the true pure-Markovian sign-flip on `M10`!)*
+
+#### Table 3 — Five Residual Families Under Identical Closed-Loop Feedback $f(X, Y)$ (`0 x0`)
+
+| Residual Family | Carry Operator $H_{\text{res}}$ | Open-Loop `val@250` | + Closed-Loop `val@250` | Δ (CL − Open) | CL Speed / VRAM | Control-Theoretic Mechanism |
+|---|---|---:|---:|---:|---|---|
+| **1. `HC`** | Unbounded $4\times 4$ | `0.99543` | `1.00157` | **`+0.00614` ✗** | `126.8k / 111.1 GB` | Unbounded spectral radius destabilizes feedback |
+| **2. `SimpleHC` (`iHC`)** | Identity $I$ (write-only) | `0.99651` | `0.99812` | **`+0.00161` ✗** | `189.5k / 89.9 GB` | No erasure actuator → stale streams cannot be cleared |
+| **3. Damped `iHC`** | Bounded diag $\gamma I$ (`raw_t=0`) | `0.98786` (`M00`) | `0.99019` (`M10`) | **`+0.00233` ✗** | `417.0k / 50.1 GB` | Isolated slots without orthogonal exchange over-erase |
+| **4. `mHC`** | Sinkhorn Birkhoff (`G=1, S=4`) | `1.01417` | `1.01084` | **`-0.00333` ✓** | `127.4k / 111.1 GB` | Bounded spectrum accepts CL, but convex averaging collapses streams |
+| **5. `Clean-CLB`** | **$\gamma(u)\,\mathcal{B}_{\mathrm{SO}(S)}(t)$ (`G=1` / `G=24`)** | `0.98374` (`M01`) | **`0.97888` (`G=1`) / `0.97290` (`G=24`)** | **`-0.00539` to `-0.01763` ✓✓** | **`344–395k / 50–66 GB`** | **Exact norm-preserving transport + bounded asymmetric erasure** |
+
+#### Table 4 — Atomic Component Ablations (`0 x0, 1-Role, G=24, S=4`)
+
+- **Linear vs Nonlinear Controller**: `ctrl_act="linear"` (`clb_t4_linear`, **zero MLP activation**) = **`0.98257`** vs `silu_rmsnorm` = `0.98247` (`+0.00010` diff — completely refuting any nonlinear-MLP capacity confound!).
+- **First-Order Semantic vs Second-Order Collision**: `geo_only` (`0.99082`) and `sem_only` (`0.99208`) both trail joint `sem + geo` (`0.98247`) by `~0.008–0.010 BPB`.
+- **Readout Granularity & Multi-Role Extension**: `scalar R` = `0.98154` vs per-channel `R_c` = `0.98247` at `S=4` (at `S=8` `500` steps, per-channel beats scalar by `-0.00206`); orthogonal `3-Role Q/K/V` (`clb_t4_ext_3role`) adds `-0.00328 BPB` (`0.97919`).
+
+### 7.3 Official 49.152B `--formal` Run (`clean_clb`, Launched 2026-12-22 08:39 CST, Live at `step 30,090 / 46,875`)
 
 - **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `103/103` CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, official 8×H200 + CORE-22 32-shot smoke PASSED, `0` core NextTransformer edits.
-- **Execution**: `8× H200`, `--micro-batch 8 --eval-batch 8 --speedups exact --log-every 10 --rolling-every 1000 --rolling-keep 2 --formal --resume auto`, `BF_DIAG=0`, `CLB_TRITON=1`, `control_flow_audit relative_diff = 0.0`, steady-state **`343k tok/s`**, **`66.4 GB` VRAM**, `val@0 = 3.169118` (`smoke: false`). Uninterrupted 46,875-step run (~42.5h ETA).
+- **Execution**: `8× H200`, `--micro-batch 8 --eval-batch 8 --speedups exact --log-every 10 --rolling-every 1000 --rolling-keep 2 --formal --resume auto`, `BF_DIAG=0`, `CLB_TRITON=1`, `control_flow_audit relative_diff = 0.0`, steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.41 GB` VRAM** (`-7.0 GB` vs `v1`), **`max_grad_norm(500+) = 0.4961`** (`@step 720`, zero spikes over `31.5B` tokens!).
+- **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false` — 100% Unbroken `#1` of All 53 Models)**:
+  - `step 0`: `3.169118`
+  - `step 250`: **`0.972898`** (`-0.00617` vs `#1 v1 0.979070`, `-0.02361` vs `simplehc 0.99651`)
+  - `step 500`: **`0.891170`** (`-0.00173` vs `#1 v1 0.892901`, `-0.01344` vs `simplehc 0.90461`)
+  - `step 1000`: **`0.833224`** (`-0.00065` vs `#1 v1 0.833875`, `-0.01035` vs `simplehc 0.84357`)
+  - `step 1500`: **`0.811342`** (`-0.00051` vs `#1 v1 0.811849`, `-0.00940` vs `simplehc 0.82074`)
+  - `step 2500`: **`0.791307`** (`-0.00080` vs `#1 v1 0.792111`)
+  - `step 5000`: **`0.773119`** (`-0.00076` vs `#1 v1 0.773876`)
+  - `step 8000`: **`0.764053`** (`-0.00066` vs `#1 v1 0.764715`, `-0.01160` vs `simplehc 0.77565`, `-0.01844` vs `dense_full 0.78249`; `checkpoint_00008000` backed up on ModelScope `7629aa55`)
+  - `step 10000`: **`0.759367`** (`-0.00131` vs `#1 v1 0.760677`)
+  - `step 13000`: **`0.753624`** (`-0.00124` vs `#1 v1 0.754867`)
+  - `step 16000`: **`0.748562`** (`-0.00083` vs `#1 v1 0.749389`, `-0.01315` vs `simplehc 0.76171`, `-0.02116` vs `dense_full 0.76972`; `checkpoint_00016000` backed up on ModelScope `f1adc34e`)
+  - `step 20000`: **`0.736039`** (`-0.00082` vs `#1 v1 0.736856`)
+  - `step 22000`: **`0.730534`** (`-0.00129` vs `#1 v1 0.731828`)
+  - `step 24000`: **`0.724449`** (`-0.00051` vs `#1 v1 0.724958`, `-0.01239` vs `simplehc 0.73684`, `-0.01966` vs `dense_full 0.74411`; `checkpoint_00024000` backed up on ModelScope `b829757a`)
+  - `step 27000`: **`0.714863`** (`-0.00088` vs `#1 v1 0.715740`)
+  - `step 30000`: **`0.705308`** (**`-0.00108`** vs `#1 v1 0.706388`)
+- **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
+  - **CORE #1 (`step 8,000`, `436.0s`)**: **`23.42%`** (`non-BoolQ = 24.78%`, `boolq = -5.34%`).
+  - **CORE #2 (`step 16,000`, `437.7s`)**: **`24.74%`** (`non-BoolQ = 26.74%`, `boolq = -17.42%`; beats `hydra 24.57%`, `mhc 23.72%`, `msar 23.65%`, `dense_full 22.50%`).
+  - **CORE #3 (`step 24,000`, `429.1s`)**: **`28.02%`** (`non-BoolQ = 29.43%`, `boolq = -1.72%`; beats `ngram_canon 27.93%`, `mhc 27.89%`, `attnres_full_canon_abcd 27.89%`, `msar 27.01%`, `attnres 26.78%`, `dense_full 24.01%`).

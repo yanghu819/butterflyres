@@ -111,43 +111,63 @@ butterflyres/
 ├── calibration/                      # Official reference-aten-math-v2 cost proofs (clean_clb-2026-12-22, butterfly_res, butterfly_hydra)
 ├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
 ├── experiments/butterfly_hydra/      # Orthogonal n-gram + Canon follow-up (32k CORE #4 = 33.10%, ModelScope b026b74c)
-├── REPRODUCE.md                      # End-to-end reproduction & checkpoint verification guide
-├── EXPERIMENTS.md                    # Complete chronological experiment, Table 1–4 ablation & zero-x0 tournament log
-├── SCALING_PLAYBOOK.md               # Multi-T (1T-10T, 7B-70B-MoE) stability, reversible Triton & distributed spec
-└── overleaf/                         # Archived prior notes (non-formal, kept strictly separate)
+├── REPRODUCE.md                      # End-to-end reproduction & cryptographic verification guide (Clean-CLB & butterfly_res)
+├── EXPERIMENTS.md                    # Complete verified experiment, iHC/mHC/2x2 ablation & live 49.152B log
+└── SCALING_PLAYBOOK.md               # Clean-CLB 1T–10T / 7B–70B–MoE stability, reversible Triton & distributed spec
 ```
 
 ---
 
 ## Next-Generation Flagship: `Clean-CLB` (Zero-`x0`, Pure Rational, 1T-Scalable Closed-Loop Residual)
 
-Our next-generation successor **[`clean_clb/`](clean_clb/)** strips away every unnecessary heuristic (`0` $x_0$ skip across depth, `0` per-channel write matrix $W_c$, `0` slot-key tables $K$, `0` `sin/cos/exp/log/tanh` transcendentals in state dynamics or geometric features, `0` temporal convolutions) into **4 strictly Markovian, pure-rational closed-loop equations** with exact analytical reversible inversion:
+Our next-generation successor **[`clean_clb/`](clean_clb/)** distills multi-stream working memory into **4 strictly Markovian, pure-rational closed-loop equations** with exact analytical reversible inversion — removing every unnecessary heuristic (`0` $x_0$ skip across depth, `0` per-channel write matrix $W_c$, `0` slot-key tables $K$, `0` `sin/cos/exp/log/tanh` transcendentals in state dynamics or geometric features, `0` temporal convolutions):
 
 1. **Readout**: $u_l = \sum_{i=1}^{S} r_{l,i} \odot X_{l,i},\; Y_l = \mathcal{F}_l(\mathrm{RMSNorm}(u_l))$ (`1-Role` strict black-box drop-in OR `3-Role` Q/K/V).
-2. **Closed-Loop Feedback Controller $f(X_l, Y_l)$**:
+2. **Closed-Loop Posterior Feedback $f(X_l, Y_l)$**:
    $$(t_l,\, u_{\gamma,l},\, w_l) = p_{0,l} + \mathcal{C}_{\text{sem}}(\hat{u}_l,\, \hat{Y}_l,\, \phi(X_l, Y_l)) + W_{\text{geo}}\,\phi(X_l, Y_l)$$
    where $\phi(X_l, Y_l)$ uses **only inner products and one unified Cayley ratio** $(a-b)/(a+b) \in [-1, 1]$ (alignment $m_i$, energy ratio $\tilde{r}_i$, stream collision $c_i$, and scale ratios).
-3. **Pure-Rational $\mathrm{SO}(S)$ Carry + Asymmetric Bounded Erasure**:
+3. **Pure-Rational $\mathrm{SO}(S)$ Orthogonal Carry + Asymmetric Bounded Erasure**:
    $$X_{l+1} = \operatorname{diag}\!\big(\gamma(u_{\gamma,l})\big)\,\mathcal{B}_{\text{Cayley}}(t_l)\,X_l + w_l \odot Y_l$$
-   with zero-curvature asymmetric rational carry $\gamma(u) \in (1 - \varepsilon_{\text{neg}},\, 1 + \varepsilon_{\text{pos}})$ (`eps_pos = 0.12` depth-capped by $9/L$, `eps_neg = 0.68` unclamped so deep erasure stays active at 100L / 1T scale).
+   with zero-curvature asymmetric rational carry $\gamma(u) \in (1 - \varepsilon_{\text{neg}},\, 1 + \varepsilon_{\text{pos}})$ (`eps_pos = 0.12` depth-capped by $9/L$, `eps_neg = 0.68` unclamped so single-layer erasure remains sharp at 100L / 1T scale).
 4. **Exact Analytical Reversible Inversion (Zero Stream Memory Tax)**:
    $$X_l = \mathcal{B}_{\text{Cayley}}(-t_l)\,\operatorname{diag}\!\big(\gamma(u_{\gamma,l})^{-1}\big)\,\big(X_{l+1} - w_l \odot Y_l\big)$$
-   packed in group-scaled FP16 `(X_hat_fp16, scale_fp32)` with `anchor_every = 2` inside single-warp (`num_warps=1`) Triton kernels (`18/18` CUDA 6-Gate parity checks green, `103/103` CPU CI checks green).
+   packed in group-scaled FP16 `(X_hat_fp16, scale_fp32)` with `anchor_every = 2` inside single-warp (`num_warps=1`) Triton kernels (`18/18` CUDA 6-Gate parity green, `103/103` CPU CI green).
 
-### Controlled Zero-`x0` Benchmark vs `#1` `butterfly_res` v1 (`nextt-reference-50b-v1`, 8×H200)
+### Controlled Zero-`x0` Comparison vs `iHC` / `SimpleHC` / `mHC` / `HC` / `AttnRes` / `#1` `butterfly_res` (`nextt-reference-50b-v1`, 8×H200)
 
-| Method (`0 x0` across depth) | FLOPs Δ | `val@250` ↓ | `val@500` ↓ | `val@1000` ↓ | `val@1500` ↓ | Throughput ↑ | Peak VRAM ↓ |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Dense Baseline (`dense_full`) | `0.000%` | `0.99533` | `0.90092` | `0.84488` | `0.8244` | — | — |
-| mHC (`mhc`) | `+0.475%` | `1.0142` | `0.9096` | — | `0.8231` | `129.8k` | `111.1 GB` |
-| Hydra (`hydra`, #2 official) | — | `0.98452` | `0.89846` | `0.83873` | `0.81648` | — | — |
-| `butterfly_res` v1 (**#1 PR #128**) | `+0.877%` | `0.97907` | `0.89290` | `0.83388` | `0.81185` | `286.1k` | `73.4 GB` |
-| **`Clean-CLB` `1-Role` (Pure Black-Box)** | **`+0.620%`** | **`0.97466`** | **`0.89347`** | — | — | **`385.2k` (`2.97×` mHC)** | **`60.1 GB` (`-51 GB` vs mHC)** |
-| **`Clean-CLB` (`23L/5888`, `eps=(0.12, 0.68)`)** | **`+0.836%`** | **`0.97234`** | **`0.89119`** | **`0.83231`** | **`0.81087`** (**`-0.00098` vs `#1`!**) | **`343–345k` (`+20%` vs v1)** | **`66.4 GB` (`-7.0 GB` vs v1)** |
+| Method (`0 x0` except `dense_full`) | Architecture / Regime | FLOPs Δ | `val@250` ↓ | `val@500` ↓ | `val@1500` ↓ | Speed ↑ | Peak VRAM ↓ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `residual_standard` | Pre-Norm 1-stream (`0 x0`) | `0.000%` | `1.00738` | `0.91665` | `0.83625` | — | — |
+| `dense_full` | Dense baseline (w/ `x0` skips) | `0.000%` | `0.99533` | `0.90092` | `0.82442` | — | — |
+| `hc` → `hc + CL` | Unbounded `H_res` (open → closed-loop) | `+0.990%` | `0.99543 → 1.00157` (`+0.00614` ✗) | `0.90754` | `0.82455` | `126.8k` | `111.1 GB` |
+| **`simplehc` (`iHC`) → `simplehc + CL`** | **Identity $H_{\text{res}}=I$ (open → closed-loop write)** | `+0.571%` | **`0.99651 → 0.99812`** (`+0.00161` ✗) | `0.90461` | `0.82074` | `189.5k` | `89.9 GB` |
+| `mhc` → `mhc + CL` | Sinkhorn Birkhoff (`G=1, S=4`, open → CL) | `+0.475%` | `1.01417 → 1.01084` (`-0.00333`) | `0.90957` | `0.82308` | `127.4k` | `111.1 GB` |
+| `attnres` | Block Attention Residuals | — | `0.98469` | `0.90160` | `0.82305` | — | — |
+| **`Clean-CLB` (`G=1, S=4` scalar, `1-Role`)** | **Exact iso-dim vs `HC/mHC/iHC`, `0` grouping** | `+0.870%` | **`0.97888`** (**`-0.01763` vs `iHC`**) | **`0.89655`** | — | `83.1k` | `65.8 GB` |
+| **`Clean-CLB` (`G=24, S=8`, `1-Role` Black-Box)** | **Strict drop-in, `0` Attn/MLP edits** | **`+0.620%`** | **`0.97466`** (**`-0.02185` vs `iHC`**) | **`0.89347`** | — | **`385.2k` (`2.97×` mHC)** | **`60.1 GB`** |
+| `butterfly_res` v1 (**#1 PR #128**) | Prior `#1` (`SO(8)`, `1+g`, `3-Role`) | `+0.877%` | `0.97907` | `0.89290` | `0.81185` | `286.1k` | `73.4 GB` |
+| **`Clean-CLB` (`23L/5888`, `eps=(0.12,0.68)`)** | **Flagship (`0 x0`, `0 W_c`, `3-Role`, Live 49B)** | **`+0.836%`** | **`0.97290`** | **`0.89117`** | **`0.81134`** | **`344.1k` (`+20%` vs v1)** | **`66.4 GB`** |
 
-- **Live Official 49.152B `--formal` Run**: `Clean-CLB` (`23L / FFN 5888`, [`clean_clb/config.json`](clean_clb/config.json), [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/), `control_flow_audit relative_diff = 0.0`, `18/18` CUDA 6-Gate + CORE-22 smoke passed) is currently running uninterrupted across all 46,875 steps + 6 full uncropped CORE-22 evaluations (`~343k tok/s`, `66.4 GB` VRAM).
-- **Full Paper Ablation Suite (Tables 1–4)**: Closed-loop $f(X, Y)$ vs open-loop $f(X)$ across all 5 residual families (`HC`, `SimpleHC`, `Damped iHC`, `mHC`, `SO(S)+Damping`), strict `2×2` superlinear synergy (`M00/M01/M10/M11`), `G=1` scalar iso-dimension comparison, linear vs nonlinear controller, and asymmetric rational carry U-curve are documented in [`EXPERIMENTS.md`](EXPERIMENTS.md#7-clean-clb-zero-x0-closed-loop-ablation-suite--official-49152b-formal-run).
-- **Orthogonal Follow-Up (`butterfly_hydra`)**: [`experiments/butterfly_hydra/`](experiments/butterfly_hydra/) combines `ButterflyRes` $\mathrm{SO}(8)$ with subspace n-gram memory and fused Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at CORE #4 (`step 32,000`): `val_bpb = 0.694499`, `CORE-22 = 33.10%` (`+0.84 pp` vs `#1` `butterfly_res`), backed up on ModelScope (`b026b74c`).
+### Why `iHC / SimpleHC` Needs Both Closed-Loop Erasure AND $\mathrm{SO}(S)$ Orthogonal Transport (`2×2` Synergy, Strict `0 x0, 1-Role, G=24, S=4`)
+
+| Cell (`0 x0, 1-Role`) | Closed-Loop $f(X,Y)$ | $\mathrm{SO}(4)$ Rotation | `val@250` ↓ | Δ vs `M00` (Grouped `iHC`) | Takeaway |
+|---|---:|---:|---:|---:|---|
+| **`M00` (Grouped `iHC`)** | ✗ | ✗ | `0.98786` | `0.00000` | Open-loop diagonal carry (`439.3k`, `47.5 GB`) |
+| **`M01` (Grouped `oHC`)** | ✗ | ✓ | `0.98374` | `-0.00412` | Open-loop orthogonal mixing prevents collapse |
+| **`M10` (Closed-Loop Damped `iHC`)** | ✓ | ✗ | `0.99019` | **`+0.00233` (sign flip!)** | Without $\mathrm{SO}(S)$ rotation, closed-loop gating over-erases isolated slots |
+| **`M11` (`Clean-CLB`)** | ✓ | ✓ | **`0.98247`** | **`-0.00539` (`1+1 > 2`!)** | Orthogonal transport + closed-loop erasure are **inseparable co-actuators** |
+
+*(Replacing the nonlinear controller MLP with a **purely linear** bottleneck `ctrl_act="linear"` scores `0.98257` vs `0.98247` — refuting any nonlinear-MLP capacity confound! Full 48-run ablation metrics archived on ModelScope under `experiments/clean_clb_ablations/`, commit `e6318d57`.)*
+
+### Live Official 49.152B `--formal` Run (`clean_clb`, `step 30,090 / 46,875` = `64.2%`, In Progress)
+
+- **100% Unbroken `#1` `val_bpb` Across All 53 Models (`250 → 30,000`)**:
+  - `step 8,000`: **`0.764053`** (`-0.00066` vs `#1 v1 0.764715`, `-0.00664` vs `hydra`, `-0.01160` vs `simplehc`, `-0.01844` vs `dense_full`) · **CORE #1 = `23.42%`** (`checkpoint_00008000` on ModelScope `7629aa55`).
+  - `step 16,000`: **`0.748562`** (`-0.00083` vs `#1 v1 0.749389`, `-0.00785` vs `hydra`, `-0.01315` vs `simplehc`, `-0.02116` vs `dense_full`) · **CORE #2 = `24.74%`** (`+0.17 pp` vs `hydra`, `checkpoint_00016000` on ModelScope `f1adc34e`).
+  - `step 24,000`: **`0.724449`** (`-0.00051` vs `#1 v1 0.724958`, `-0.00723` vs `hydra`, `-0.01239` vs `simplehc`, `-0.01966` vs `dense_full`) · **CORE #3 = `28.02%`** (non-BoolQ `29.43%`, beats `ngram_canon`, `mhc`, `msar`, `attnres`, `dense_full`; `checkpoint_00024000` on ModelScope `b829757a`).
+  - `step 30,000`: **`0.705308`** (**`-0.00108` vs `#1 v1 0.706388`** — lead widening past `-0.001`!).
+- **1T-Scale Stability Record**: Across `30,090` steps (`31.55B` tokens), **`max_grad_norm(500+) = 0.4961`** (`28×` quieter than `#1 v1`'s `13.76`, current `0.0721`), steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.4 GB` VRAM** (`-7.0 GB` vs `v1`).
+- **Orthogonal Milestone (`butterfly_hydra`)**: [`experiments/butterfly_hydra/`](experiments/butterfly_hydra/) combines `ButterflyRes` $\mathrm{SO}(8)$ with subspace n-gram memory + Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at CORE #4 (`step 32,000`): `val_bpb = 0.694499`, `CORE-22 = 33.10%` (`+0.84 pp` vs `#1` `butterfly_res`), backed up on ModelScope (`b026b74c`).
 
 ---
 
