@@ -1,0 +1,89 @@
+{
+ "schema": "run-audit-v1",
+ "run": "clean_clb",
+ "method": "clean_clb",
+ "date": "2026-12-24",
+ "scope": "Read-only cumulative audit of the run directory against the reference protocol.",
+ "checks": [
+  "run_status.json: training_complete at the final update with final_status matched",
+  "ledger (run_status.json, budget.json): protocol updates and input tokens, protocol validation/CORE steps, charged == theory FLOPs",
+  "cumulative theory FLOPs within 2% of input tokens x SSSL anchor; budget_anomaly events counted",
+  "train events: strictly increasing steps, input_tokens == step x global batch, finite loss and gradient norm, final cumulative FLOPs equal the ledger",
+  "189 validation events at the protocol steps with the protocol token count, equal to the val_*.json files",
+  "6 CORE events, each the full 22-task evaluation with reproduced centering and aggregate, equal to the core_*.json files",
+  "one independent final BPB event equal to bpb_final.json; latest.json names the final checkpoint",
+  "every segment: identical fingerprints, parameter count, configuration, cost proof and source hashes; formal mode; non-smoke; registered batch layout"
+ ],
+ "ok": true,
+ "problems": [],
+ "final_status": "matched",
+ "optimizer_steps": 46875,
+ "input_tokens": 49152000000,
+ "theory_flops": 231576528998010796875,
+ "dense_flops_per_token": 4672398325.44785,
+ "flops_per_token": 4711436543.742082,
+ "proof_relative_error": 0.008355070688561117,
+ "cumulative_relative_error": 0.008355070688561117,
+ "train_event_relative_error": {
+  "min": 0.008355070688561117,
+  "max": 0.008355070688561117
+ },
+ "budget_anomalies": 0,
+ "train_events": 4689,
+ "validation_events": 189,
+ "core_events": 6,
+ "final_bpb": {
+  "train": 0.6541965986019772,
+  "val": 0.6520310887509004,
+  "tokens_per_split": 20971520
+ },
+ "periodic_final_val_bpb": 0.6548363451146384,
+ "core": {
+  "8000": 0.23415031549425763,
+  "16000": 0.24736217581630313,
+  "24000": 0.280163413269726,
+  "32000": 0.3075100996053029,
+  "40000": 0.346917126186472,
+  "46875": 0.36681399606217685
+ },
+ "core_final": 0.36681399606217685,
+ "last_loss": 2.1515289414674044,
+ "grad_norm_max_after_500": 0.4961189925670624,
+ "evaluation_forward_flops": 12445247738936942000,
+ "segments": [
+  {
+   "file": "provenance.json",
+   "step": 0,
+   "world": 8,
+   "micro": 8,
+   "accumulation": 8
+  }
+ ],
+ "fingerprints": {
+  "model_hash": "ddc7f90ac183099d8bb8c053e16424afc25620db29ef6a9d59bf553c66cc249e",
+  "protocol_hash": "f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc",
+  "data_manifest_sha256": "1c4ea657b12ac04db6015e5b780768a42a0cc253d611f60058e93e44d762943a",
+  "tokenizer_sha256": "06258dc0044b6198c6fa8ba75c5b3bbaeaeab44f4804b464d9ce5f5e3797ec54",
+  "reference_source_hash": "a9198a7f945201deb8129dde7f0701b025edbf48bc438837c0e91bc93edfe57f",
+  "science_hash": "526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff"
+ },
+ "parameters": 1354114632,
+ "software": {
+  "torch": "2.9.1+cu128",
+  "cuda": "12.8",
+  "nccl": "2.27.5"
+ },
+ "periodic_val_bpb": {
+  "0": 3.16911822509546,
+  "8000": 0.7640526428540354,
+  "16000": 0.7485617311174485,
+  "24000": 0.7244487297816731,
+  "32000": 0.6987518559943605,
+  "40000": 0.6732802601072813,
+  "46875": 0.6548363451146384
+ },
+ "periodic_val_bpb_minimum": {
+  "val_bpb": 0.6548363451146384,
+  "step": 46875
+ }
+}

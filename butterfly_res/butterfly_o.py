@@ -16,6 +16,8 @@ Supports ANY even head count H >= 4 (e.g. H = 4, 6, 8, 12, 14, 16, 32, 40, 64).
 """
 from __future__ import annotations
 
+from typing import Optional
+
 import torch
 from torch import nn
 
@@ -83,11 +85,35 @@ def build_so_h_matrix(
     n_head: int,
     use_cayley: bool = True,
     dtype: torch.dtype = torch.float64,
+    _stage_maps: Optional[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = None,
 ) -> torch.Tensor:
-    """Materialize exact R in SO(H) [H, H] such that y_rot[..., h, :] = sum_k R[h, k] y[..., k, :]."""
-    pairs = build_global_chord_pairs(n_head)
-    eye = torch.eye(n_head, device=theta.device, dtype=dtype)
-    return _apply_so_h_ref(eye, theta.to(dtype), pairs, use_cayley=use_cayley)
+    """Materialize exact R in SO(H) [H, H] in 3 vectorized stages (zero inner Python loops, zero in-place ops)."""
+    tf = theta.to(dtype)
+    c_all, s_all = _rot_cs(tf, use_cayley)  # [3, H//2]
+    R = torch.eye(n_head, device=theta.device, dtype=dtype)
+    if _stage_maps is None:
+        pairs = build_global_chord_pairs(n_head)
+        ia_list, ib_list, inv_list = [], [], []
+        for st in range(3):
+            ia = [p[0] for p in pairs[st]]
+            ib = [p[1] for p in pairs[st]]
+            perm = ia + ib
+            inv = [0] * n_head
+            for pos, h in enumerate(perm):
+                inv[h] = pos
+            ia_list.append(torch.tensor(ia, device=theta.device, dtype=torch.long))
+            ib_list.append(torch.tensor(ib, device=theta.device, dtype=torch.long))
+            inv_list.append(torch.tensor(inv, device=theta.device, dtype=torch.long))
+        ia_t, ib_t, inv_t = torch.stack(ia_list), torch.stack(ib_list), torch.stack(inv_list)
+    else:
+        ia_t, ib_t, inv_t = _stage_maps
+    for st in range(3):
+        c = c_all[st].unsqueeze(-1)
+        s = s_all[st].unsqueeze(-1)
+        a = R[ia_t[st]]
+        b = R[ib_t[st]]
+        R = torch.cat((c * a - s * b, s * a + c * b), dim=0)[inv_t[st]]
+    return R
 
 
 class ButterflyO(nn.Module):
@@ -101,7 +127,7 @@ class ButterflyO(nn.Module):
         out = self.c_proj(y.reshape(B, T, D))  # unmodified FP8 / NVFP4 linear!
 
     At checkpoint export / inference:
-        self.bf_o.fold_into_linear_(self.c_proj)  # exact offline fold -> 0.000% inference overhead!
+        self.bf_o.fold_into_linear_(c_proj)  # exact offline fold -> 0.000% inference overhead!
     """
 
     def __init__(
@@ -119,12 +145,30 @@ class ButterflyO(nn.Module):
         self.mode = mode
         self.use_cayley = bool(use_cayley)
         self.pairs = build_global_chord_pairs(self.n_head)
+        # Pre-compute vectorized stage gather/scatter maps (zero per-forward tensor allocation!)
+        ia_list, ib_list, inv_list = [], [], []
+        for st in range(3):
+            ia = [p[0] for p in self.pairs[st]]
+            ib = [p[1] for p in self.pairs[st]]
+            perm = ia + ib
+            inv = [0] * self.n_head
+            for pos, h in enumerate(perm):
+                inv[h] = pos
+            ia_list.append(ia)
+            ib_list.append(ib)
+            inv_list.append(inv)
+        self.register_buffer("_ia", torch.tensor(ia_list, dtype=torch.long), persistent=False)
+        self.register_buffer("_ib", torch.tensor(ib_list, dtype=torch.long), persistent=False)
+        self.register_buffer("_inv", torch.tensor(inv_list, dtype=torch.long), persistent=False)
         # 3 stages x (H/2) angles, zero-initialized for EXACT Step-0 identity (R = I)
         self.theta = nn.Parameter(torch.zeros(3, self.n_head // 2, dtype=torch.float32))
 
     def rotation_matrix(self, dtype: torch.dtype = torch.float32) -> torch.Tensor:
         """Exact SO(H) matrix R [H, H] computed from 3*H/2 angles (det=+1, R^T R = I)."""
-        return build_so_h_matrix(self.theta, self.n_head, use_cayley=self.use_cayley, dtype=dtype)
+        return build_so_h_matrix(
+            self.theta, self.n_head, use_cayley=self.use_cayley, dtype=dtype,
+            _stage_maps=(self._ia, self._ib, self._inv),
+        )
 
     def forward(self, y: torch.Tensor) -> torch.Tensor:
         """Rotate attention head outputs y of shape [..., H, Dh] or [..., H * Dh]."""

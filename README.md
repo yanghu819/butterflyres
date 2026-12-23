@@ -55,8 +55,11 @@ Evaluated under the frozen NextTransformer Dense protocol (`nextt-reference-50b-
 | mHC (`mhc`) | Residual | 1.354B | `0.661665` | `0.658908` | `35.33` | `28.82` | `+2.23 / −0.00551` |
 | AttnRes-Canon (`attnres_full_canon_abcd`) | Residual | 1.357B | `0.660520` | `0.657754` | `35.99` | `28.78` | `+2.90 / −0.00665` |
 | MSAR (`msar`) | Residual | 1.359B | `0.661044` | `0.658278` | `36.75` | `28.90` | `+3.65 / −0.00613` |
-| **ButterflyRes (`butterfly_res`, ours)** | **Residual** | **1.355B** | **`0.655432`** | **`0.652595`** | **`36.76`** | **`30.45`** | **`+3.66 / −0.01174`** |
+| ButterflyRes v1 (`butterfly_res`, PR #128) | Residual | 1.355B | `0.655432` | `0.652595` | `36.76` | **`30.45`** | `+3.66 / −0.01174` |
+| **`Clean-CLB` (`clean_clb`, ours, `0 x0`, `0 W_c`)** | **Residual** | **1.354B** | **`0.654836`** | **`0.652031`** | **`36.68`** | `29.72` | **`+3.58 / −0.01243`** |
 | Hydra (`hydra`, Arena v2) | Others | 1.781B | `0.657746` | `0.654993` | **`37.04`** | `30.10` | `+3.94 / −0.00943` |
+
+> **`Clean-CLB` vs `butterfly_res` v1 (`49.152B` audited, [`audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json))**: Removing `x0` skips, `W_c`, `K`, and all `sin/cos/exp/log/tanh` transcendentals sets a **new `#1` BPB (`0.652031` final / `0.654836` periodic)** while running **`+20.3%` faster (`344.1k` vs `286.1k`)**, using **`−7.0 GB` less VRAM (`66.4` vs `73.4 GB`)**, and reducing `max_grad_norm(500+)` by **`28×` (`0.4961` vs `13.76`)** across all `49.152B` tokens! Final checkpoint (`checkpoint_00046875`, `model.pt` SHA-256 `08bcf1ba…5386`) and full logs are publicly archived on ModelScope (`torushy/butterflyres`, commit `2abb8815`).
 
 > **Scope & limitations:** All comparisons above are single-seed (seed 42) and are not a statistical significance ranking. `butterfly_res` was evaluated with the current trainer default of uncropped CORE-22 prompts (`truncation: "none"`, `maxEvaluatedTokens: 5835`), whereas earlier historical records used a 2,048-token left crop (affecting only tasks whose prompts exceed 2,048 tokens). Compared against `hydra` (which adds 335.5M hashed n-gram parameters and 162 Canon convolutions), strictly token-wise `butterfly_res` achieves lower validation BPB (`−0.00240` final) and higher 6-checkpoint mean CORE (`30.45` vs `30.10`), while trailing overall final CORE by `0.28` points—concentrated on local syntax/span tasks (`bigbench_dyck_languages −8.20`, `squad −3.84`) and `boolq (−7.97)`.
 
@@ -148,7 +151,7 @@ Our next-generation successor **[`clean_clb/`](clean_clb/)** distills multi-stre
 | **`Clean-CLB` (`G=1, S=4` scalar, `1-Role`)** | **Exact iso-dim vs `HC/mHC/iHC`, `0` grouping** | `+0.870%` | **`0.97888`** (**`-0.01763` vs `iHC`**) | **`0.89655`** | — | `83.1k` | `65.8 GB` |
 | **`Clean-CLB` (`G=24, S=8`, `1-Role` Black-Box)** | **Strict drop-in, `0` Attn/MLP edits** | **`+0.620%`** | **`0.97466`** (**`-0.02185` vs `iHC`**) | **`0.89347`** | — | **`385.2k` (`2.97×` mHC)** | **`60.1 GB`** |
 | `butterfly_res` v1 (**#1 PR #128**) | Prior `#1` (`SO(8)`, `1+g`, `3-Role`) | `+0.877%` | `0.97907` | `0.89290` | `0.81185` | `286.1k` | `73.4 GB` |
-| **`Clean-CLB` (`23L/5888`, `eps=(0.12,0.68)`)** | **Flagship (`0 x0`, `0 W_c`, `3-Role`, Live 49B)** | **`+0.836%`** | **`0.97290`** | **`0.89117`** | **`0.81134`** | **`344.1k` (`+20%` vs v1)** | **`66.4 GB`** |
+| **`Clean-CLB` (`23L/5888`, `eps=(0.12,0.68)`)** | **Flagship (`0 x0`, `0 W_c`, `3-Role`, Audited 49B `#1`)** | **`+0.836%`** | **`0.97290`** | **`0.89117`** | **`0.81134`** | **`344.1k` (`+20%` vs v1)** | **`66.4 GB`** |
 
 ### Why `iHC / SimpleHC` Needs Both Closed-Loop Erasure AND $\mathrm{SO}(S)$ Orthogonal Transport (`2×2` Synergy, Strict `0 x0, 1-Role, G=24, S=4`)
 

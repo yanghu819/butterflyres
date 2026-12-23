@@ -213,28 +213,48 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 - **First-Order Semantic vs Second-Order Collision**: `geo_only` (`0.99082`) and `sem_only` (`0.99208`) both trail joint `sem + geo` (`0.98247`) by `~0.008–0.010 BPB`.
 - **Readout Granularity & Multi-Role Extension**: `scalar R` = `0.98154` vs per-channel `R_c` = `0.98247` at `S=4` (at `S=8` `500` steps, per-channel beats scalar by `-0.00206`); orthogonal `3-Role Q/K/V` (`clb_t4_ext_3role`) adds `-0.00328 BPB` (`0.97919`).
 
-### 7.3 Official 49.152B `--formal` Run (`clean_clb`, Launched 2026-12-22 08:39 CST, Live at `step 30,090 / 46,875`)
+### 7.3 Official 49.152B `--formal` Run (`clean_clb`, COMPLETED & AUDITED: `ok: true`, `#1` Overall BPB)
 
-- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `103/103` CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, official 8×H200 + CORE-22 32-shot smoke PASSED, `0` core NextTransformer edits.
-- **Execution**: `8× H200`, `--micro-batch 8 --eval-batch 8 --speedups exact --log-every 10 --rolling-every 1000 --rolling-keep 2 --formal --resume auto`, `BF_DIAG=0`, `CLB_TRITON=1`, `control_flow_audit relative_diff = 0.0`, steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.41 GB` VRAM** (`-7.0 GB` vs `v1`), **`max_grad_norm(500+) = 0.4961`** (`@step 720`, zero spikes over `31.5B` tokens!).
-- **Recorded Periodic Validation BPB (`41,943,040` tokens, `smoke: false` — 100% Unbroken `#1` of All 53 Models)**:
-  - `step 0`: `3.169118`
-  - `step 250`: **`0.972898`** (`-0.00617` vs `#1 v1 0.979070`, `-0.02361` vs `simplehc 0.99651`)
-  - `step 500`: **`0.891170`** (`-0.00173` vs `#1 v1 0.892901`, `-0.01344` vs `simplehc 0.90461`)
-  - `step 1000`: **`0.833224`** (`-0.00065` vs `#1 v1 0.833875`, `-0.01035` vs `simplehc 0.84357`)
-  - `step 1500`: **`0.811342`** (`-0.00051` vs `#1 v1 0.811849`, `-0.00940` vs `simplehc 0.82074`)
-  - `step 2500`: **`0.791307`** (`-0.00080` vs `#1 v1 0.792111`)
-  - `step 5000`: **`0.773119`** (`-0.00076` vs `#1 v1 0.773876`)
-  - `step 8000`: **`0.764053`** (`-0.00066` vs `#1 v1 0.764715`, `-0.01160` vs `simplehc 0.77565`, `-0.01844` vs `dense_full 0.78249`; `checkpoint_00008000` backed up on ModelScope `7629aa55`)
-  - `step 10000`: **`0.759367`** (`-0.00131` vs `#1 v1 0.760677`)
-  - `step 13000`: **`0.753624`** (`-0.00124` vs `#1 v1 0.754867`)
-  - `step 16000`: **`0.748562`** (`-0.00083` vs `#1 v1 0.749389`, `-0.01315` vs `simplehc 0.76171`, `-0.02116` vs `dense_full 0.76972`; `checkpoint_00016000` backed up on ModelScope `f1adc34e`)
-  - `step 20000`: **`0.736039`** (`-0.00082` vs `#1 v1 0.736856`)
-  - `step 22000`: **`0.730534`** (`-0.00129` vs `#1 v1 0.731828`)
-  - `step 24000`: **`0.724449`** (`-0.00051` vs `#1 v1 0.724958`, `-0.01239` vs `simplehc 0.73684`, `-0.01966` vs `dense_full 0.74411`; `checkpoint_00024000` backed up on ModelScope `b829757a`)
-  - `step 27000`: **`0.714863`** (`-0.00088` vs `#1 v1 0.715740`)
-  - `step 30000`: **`0.705308`** (**`-0.00108`** vs `#1 v1 0.706388`)
-- **Recorded Full-Prompt CORE-22 Checkpoints (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
-  - **CORE #1 (`step 8,000`, `436.0s`)**: **`23.42%`** (`non-BoolQ = 24.78%`, `boolq = -5.34%`).
-  - **CORE #2 (`step 16,000`, `437.7s`)**: **`24.74%`** (`non-BoolQ = 26.74%`, `boolq = -17.42%`; beats `hydra 24.57%`, `mhc 23.72%`, `msar 23.65%`, `dense_full 22.50%`).
-  - **CORE #3 (`step 24,000`, `429.1s`)**: **`28.02%`** (`non-BoolQ = 29.43%`, `boolq = -1.72%`; beats `ngram_canon 27.93%`, `mhc 27.89%`, `attnres_full_canon_abcd 27.89%`, `msar 27.01%`, `attnres 26.78%`, `dense_full 24.01%`).
+- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `1.354B` params, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `103/103` CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, `0` core NextTransformer edits.
+- **Official Cumulative Read-Only Audit** ([`results/clean_clb_49b_formal/audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json) & [`clean_clb.json`](results/clean_clb_49b_formal/clean_clb.json)): **`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`**, single uninterrupted segment (`46,875` updates, `49,152,000,000` input tokens), `189` periodic vals, `6` full-prompt CORE-22 evaluations (`truncation: "none"`).
+- **1T-Scale Stability & Efficiency**: Steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.41 GB` VRAM** (`-7.0 GB` vs `v1`), **`grad_norm_max_after_500 = 0.4961`** (`@step 720`, **`28×` quieter** than `v1`'s `13.76`, zero spikes across `49.152B` tokens!).
+- **Final Checkpoint & Full Logs**: ModelScope `torushy/butterflyres` under `runs/clean_clb_formal_49b/` (final `checkpoint_00046875` + 213 files committed at **`2abb8815`**, `model.pt` SHA-256 `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386`; milestone checkpoints at `8k: 7629aa55`, `16k: f1adc34e`, `24k: b829757a`, `32k: ddc1296b`, `40k: f90173f9`).
+- **Audited Validation Trajectory (`41.94M` val tokens — 100% Undefeated `#1` of All 54 Models)**:
+  - `step 250`: **`0.972898`** | `step 500`: **`0.891170`** | `step 1000`: **`0.833224`** | `step 1500`: **`0.811342`**
+  - `step 8000`: **`0.764053`** (`-0.00066` vs `v1`) | `step 16000`: **`0.748562`** (`-0.00083` vs `v1`) | `step 24000`: **`0.724449`** (`-0.00051` vs `v1`)
+  - `step 32000`: **`0.698752`** (`-0.00061` vs `v1`) | `step 40000`: **`0.673280`** (`-0.00078` vs `v1`)
+  - **Periodic Final `val@46,875`**: **`0.654836`** (**`#1` overall**: `-0.000596` vs `v1 0.655432`, `-0.002910` vs `hydra 0.657746`, **`-0.012336` vs `dense_full 0.667172`**)
+  - **Independent Final BPB (`20.97M` tokens)**: **`val = 0.652031`** (`train = 0.654197`, **`#1` overall**: `-0.000564` vs `v1 0.652595`, `-0.002962` vs `hydra 0.654993`, **`-0.012429` vs `dense_full 0.664460`**)
+- **Full-Prompt CORE-22 Trajectory (`truncation: none`, `maxEvaluatedTokens: 5835`)**:
+  - `8k`: `23.42%` | `16k`: `24.74%` | `24k`: `28.02%` | `32k`: `30.75%` | `40k`: `34.69%` | **Final `46,875`: `36.68%`** (`6-ckpt mean = 29.72%`, beating `msar 28.90%`, `mhc 28.82%`, `attnres 27.80%`, `dense_full 26.57%`).
+
+### 7.4 High-Throughput Scaling Suite (`8×H200` — Pareto Frontier, Native `d1024` 4.7B MoE FSDP2, & Pretrained Upcycling)
+
+#### A. Low-Overhead Quality-vs-Speed Pareto Frontier (`1.35B`, `0 x0`, `500` steps, `8×H200`, `--speedups exact`)
+
+| Config (`0 x0`) | `val@250` ↓ | `val@500` ↓ | Δ vs Dense (`@500`) | % of `S=8` Gain | `s/step` (`Overhead %`) | Speed (`tok/s`) | Peak VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Pre-Norm Dense (`23L/6144`) | `1.00654` | `0.91649` | `—` | `0%` | `1.337 s` (`0.0%`) | `784.6k` | `38.6 GB` |
+| **`Clean-CLB S=2, 1-Role`** (`23L/6016`) | `0.98820` | `0.90082` | **`-0.01567`** | **`71.5%`** | **`1.746 s` (`+30.7%`)** | **`600.5k`** | **`47.7 GB`** |
+| **`Clean-CLB S=4, 1-Role, stride=2`** (`23L/6016`) | `0.98569` | `0.90020` | **`-0.01629`** | **`74.3%`** | **`1.750 s` (`+31.0%`)** | **`599.1k`** | **`45.4 GB`** |
+| **`Clean-CLB S=4, 1-Role`** (`23L/5888`, 1-kernel) | `0.98010` | **`0.89591`** | **`-0.02058`** | **`93.9%`** | `2.130 s` (`+59.4%`) | `492.3k` | `52.0 GB` |
+| `Clean-CLB S=8, 1-Role` (`23L/5888`, Direct) | `0.97595` | `0.89457` | `-0.02192` | `100.0%` | `2.540 s` (`+90.0%`) | `412.8k` | `64.7 GB` |
+
+#### B. Native `d1024` 4.7B MoE (`11L, 256 Experts top-4`, `8×H200` FSDP2 + `MuonH`, `1,000` steps = `524M` tokens)
+
+| `d1024` 4.7B MoE Variant (`ClimbMix 32K`) | `s/step` (`Δ%`) | `val@250` ↓ | `val@500` ↓ | `val@750` ↓ | `val@1000` ↓ | Δ vs Baseline |
+|---|---:|---:|---:|---:|---:|---:|
+| `MoE Baseline` (`GatedNorm + XSA + PKO`) | `1.177 s` (`—`) | `1.47989` | `1.13006` | `1.02560` | `0.96850` | `—` |
+| **`Clean-CLB (S=4, 1-Role Direct)`** | **`1.348 s` (`+14.5%`)** | `1.42744` | `1.11938` | `1.02146` | **`0.96635`** | **`-0.00215`** |
+| **`Clean-CLB (S=4, 3-Role MoE: u_router/u_experts/u_shared)`** | `1.470 s` (`+24.9%`) | **`1.42587`** | **`1.11818`** | **`1.02006`** | **`0.96506`** | **`-0.00344`** |
+
+*(Critical `MuonH` note: zero-initialized `W_2 / W_geo` MUST be routed to `adam`—e.g. via `.router.` namespace—because `MuonH` preserves initial Frobenius norm `|W| = 0`.)*
+
+#### C. Pretrained Pre-Norm Dense → `Clean-CLB` Upcycling (`upcycle_init=True`, `from Dense@500`, `+300` steps)
+
+| Upcycling Run (`41.94M` val tokens) | Step-0 `val_bpb` (`Δ vs Dense`) | `+150` steps ↓ | `+300` steps ↓ | Δ vs Dense Cont (`+300`) | `max_grad_norm` |
+|---|---:|---:|---:|---:|---:|
+| Dense Control (continued `+300` steps) | `0.916488` (`0.000000`) | `0.895400` | `0.879459` | `—` | `0.264` |
+| `Clean-CLB S=4, 1-Role` (`1×` router LR, 50w) | **`0.916480`** (`-0.000008`) | `0.887821` | `0.869486` | **`-0.009973`** | `0.408` |
+| **`Clean-CLB S=4, 1-Role` (`3×` router LR, 50w)** | **`0.916480`** (`-0.000008`) | **`0.887217`** | **`0.868285`** | **`-0.011174`** | **`0.379`** |
+| `Clean-CLB S=8, 1-Role` (`3×` router LR, 50w) | **`0.916480`** (`-0.000008`) | `0.888173` | `0.867496` | **`-0.011963`** | `1.033` |

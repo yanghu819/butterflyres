@@ -126,9 +126,9 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
         rep_line(f"1. S=8 BWD ({n_chunks*G:4d} warps) {tag}", cuda_time_ms(_bwd, l2_buf=l2_buf))
 
     # 2. End-to-End 2-Sublayer Block (Attn + FFN) Ladder
-    W_u = torch.randn(rank_h, D, device=device, dtype=dt, requires_grad=True) * (D ** -0.5)
-    W_y = torch.randn(rank_h, D, device=device, dtype=dt, requires_grad=True) * (D ** -0.5)
-    W_phi = torch.randn(rank_h, G * 26, device=device, dtype=dt, requires_grad=True) * ((G * 26) ** -0.5)
+    W_u = (torch.randn(rank_h, D, device=device, dtype=dt) * (D ** -0.5)).requires_grad_(True)
+    W_y = (torch.randn(rank_h, D, device=device, dtype=dt) * (D ** -0.5)).requires_grad_(True)
+    W_phi = (torch.randn(rank_h, G * 26, device=device, dtype=dt) * ((G * 26) ** -0.5)).requires_grad_(True)
 
     for label, S_mode, roles, use_wphi, save_x_in, stride_mult in [
         ("2a. S=8, 3-Role, W_phi=T, Reversible  (CHUNK_T=32)", 8, 3, True,  False, 1.0),
@@ -154,13 +154,14 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
         w2_b = torch.zeros(G * c1, rank_h, device=device, dtype=dt, requires_grad=True)
 
         def run_2sub():
+            yg = y.view(B, T, G, Dh)
             for t_p in (x0, y, W_u, W_y, W_phi, rc0, p0_a, p0_b, rc_a, rc_b, wg_a, wg_b, w2_a, w2_b):
                 t_p.grad = None
             if S_mode == 8 and not save_x_in:
                 box = ks8.ReversibleCLBS8Box()
                 u, tok = ks8.triton_clb_s8_seed(x0, rc0, G, box)
                 for i_s, (p_i, rc_i, wg_i, w2_i, anc) in enumerate([(p0_a, rc_a, wg_a, w2_a, False), (p0_b, rc_b, wg_b, w2_b, True)]):
-                    ub = u.mean(0) if u.shape[0] == 3 else u[0]
+                    ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     f26, pf, tok_m = ks8.triton_clb_s8_feat26(tok, yg, box, True, True, use_wphi)
                     cg = torch.bmm(f26, wg_i)
                     z = F.linear(ub, W_u).reshape(-1, rank_h)
@@ -173,7 +174,7 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
             elif S_mode == 8 and save_x_in:
                 xh, sc, u = ks8.triton_clb_s8_direct_seed(x0, rc0, G)
                 for i_s, (p_i, rc_i, wg_i, w2_i) in enumerate([(p0_a, rc_a, wg_a, w2_a), (p0_b, rc_b, wg_b, w2_b)]):
-                    ub = u.mean(0) if u.shape[0] == 3 else u[0]
+                    ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     f26, pf = ks8.triton_clb_s8_direct_feat26(xh, sc, yg, True, True, use_wphi)
                     cg = torch.bmm(f26, wg_i)
                     z = F.linear(ub, W_u).reshape(-1, rank_h)
@@ -187,7 +188,7 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
                 box = ks4.ReversibleCLBS4Box()
                 u, tok = ks4.triton_clb_s4_seed(x0, rc0, G, box)
                 for i_s, (p_i, rc_i, wg_i, w2_i, anc) in enumerate([(p0_a, rc_a, wg_a, w2_a, False), (p0_b, rc_b, wg_b, w2_b, True)]):
-                    ub = u.mean(0) if u.shape[0] == 3 else u[0]
+                    ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     z = F.linear(ub, W_u).reshape(-1, rank_h)
                     z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
                     cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
@@ -196,7 +197,7 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
             elif S_mode == 4 and save_x_in:
                 xh, sc, u = ks4.triton_clb_s4_direct_seed(x0, rc0, G)
                 for i_s, (p_i, rc_i, wg_i, w2_i) in enumerate([(p0_a, rc_a, wg_a, w2_a), (p0_b, rc_b, wg_b, w2_b)]):
-                    ub = u.mean(0) if u.shape[0] == 3 else u[0]
+                    ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     z = F.linear(ub, W_u).reshape(-1, rank_h)
                     z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
                     cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
@@ -205,7 +206,7 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
             else:  # S=2 direct
                 xh, sc, u = ks4.triton_clb_direct_seed_generic(x0, rc0, G, 2)
                 for p_i, rc_i, wg_i, w2_i in [(p0_a, rc_a, wg_a, w2_a), (p0_b, rc_b, wg_b, w2_b)]:
-                    ub = u.mean(0) if u.shape[0] == 3 else u[0]
+                    ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     z = F.linear(ub, W_u).reshape(-1, rank_h)
                     z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
                     cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)

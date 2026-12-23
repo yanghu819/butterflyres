@@ -1,7 +1,7 @@
 # 100% Reproduction & Verification Guide (`clean_clb` & `butterfly_res`)
 
 This document gives every command, cryptographic fingerprint, and public download path required to independently verify or reproduce both:
-- **`Clean-CLB` (`clean_clb/`)** — our next-generation Zero-`x0`, Pure Rational Closed-Loop Butterfly Residual (`23L / FFN 5888`, `+0.8355%` FLOPs, live 49.152B `--formal` run at `step 30,090+`, `344k tok/s`, `66.4 GB` VRAM), and
+- **`Clean-CLB` (`clean_clb/`)** — our next-generation Zero-`x0`, Pure Rational Closed-Loop Butterfly Residual (`23L / FFN 5888`, `+0.8355%` FLOPs, **audited `#1` 49.152B formal run**: `0.652031` final BPB, `0.654836` periodic val@46,875, `36.68%` CORE-22, `max_grad_norm(500+) = 0.4961`, `344k tok/s`, `66.4 GB` VRAM), and
 - **`ButterflyRes` (`butterfly_res/`)** — our frozen, audited `#1` NextTransformer PR #128 49.152B formal run (`0.652595` final BPB, `36.76%` CORE-22).
 
 ---
@@ -22,6 +22,8 @@ This document gives every command, cryptographic fingerprint, and public downloa
 | `clean_clb/method.json` SHA-256 | `6ea803cf58190ee25057d342b6ecfc9aa302b96548f4c146cdd4c1869b92dd79` |
 | `clean_clb/config.json` SHA-256 | `42d41eea62eae1420a707c980c097586ace7931d0866fbd1aa406946efe4d39e` |
 | Official Cost Audit | `4.711437 GFLOPs/tok` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED |
+| Official Cumulative Audit (`audit_run`) | `ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0` ([`audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json)) |
+| Final `checkpoint_00046875/model.pt` SHA-256 | `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386` (ModelScope commit `2abb8815`) |
 
 ### Install, Calibrate, Test & Train `Clean-CLB` on Official NextTransformer (`main @ a0fceef`)
 
@@ -55,9 +57,12 @@ CLB_TRITON=1 BF_DIAG=0 torchrun --standalone --nproc_per_node=8 \
 modelscope download --model torushy/butterflyres \
   --include "experiments/clean_clb_ablations/*" --local_dir ./clean_clb_artifacts
 
-# Download live 49.152B formal milestone checkpoints (8k: 7629aa55, 16k: f1adc34e, 24k: b829757a) + meta
+# Download final audited 49.152B checkpoint_00046875 + full meta (commit 2abb8815; milestones: 8k/16k/24k/32k/40k)
 modelscope download --model torushy/butterflyres \
-  --include "runs/clean_clb_formal_49b/meta/*" --local_dir ./clean_clb_artifacts
+  --include "runs/clean_clb_formal_49b/meta/*" \
+  --include "runs/clean_clb_formal_49b/checkpoint_00046875/model.pt" \
+  --include "runs/clean_clb_formal_49b/checkpoint_00046875/complete.json" \
+  --local_dir ./clean_clb_artifacts
 ```
 
 ---
