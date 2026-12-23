@@ -6,13 +6,14 @@
 
 ## 1. Unified Zero-`x0` Production Architecture ([`clean_clb/`](clean_clb/))
 
-All exploratory intermediate prototypes were consolidated into a single **strictly Markovian, zero-`x0`, zero-transcendental 4-equation architecture** supporting `S ∈ {4, 8}`, `G ∈ {1, 24, ...}`, and both **strict black-box `1-Role`** (zero edits to Attention/MLP) and **`3-Role` Q/K/V** readouts:
+All exploratory intermediate prototypes were consolidated into a single **strictly Markovian, zero-`x0`, zero-transcendental 4-equation architecture** supporting `S ∈ {2, 4, 8}`, `G ∈ {1, 24, ...}`, both **strict black-box `1-Role`** (zero edits to Attention/MLP) and **`3-Role` Q/K/V** readouts, plus **high-VRAM GB300/MoE stateless direct mode (`save_x_in=True` / `CLB_SAVE_X_IN=1`)**, **block-strided updates (`block_stride=2`)**, and **exact Step-0 checkpoint upcycling (`upcycle_init=True`)**:
 
 | Mode (`0 x0`, `0 W_c`, `0 K`, `0` transcendentals) | State Geometry | Carry Operator | Verified `1.35B` Speed (`8×H200`) | Reversible VRAM (`anchor=2`) | `val@500 / @1500` (`nextt-reference-50b-v1`) | Recommended Deployment |
 |---|---|---|---|---|---|---|
-| **`Clean-CLB` (`3-Role`, `S=8, G=24, rh=64`)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.836%`) | Asymmetric rational $\gamma \in (0.32, 1.12)$ | **`344.1k tok/s`** (`+20%` vs `v1`, `2.65×` mHC) | **`66.4 GB`** (`-7.0 GB` vs `v1`, `-45 GB` vs mHC) | **`0.89117 / 0.81134`** (Live 49B `#1`: `0.70531 @30k`!) | Maximum BPB / foundation flagship |
+| **`Clean-CLB` (`3-Role`, `S=8, G=24, rh=64`)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.836%`) | Asymmetric rational $\gamma \in (0.32, 1.12)$ | **`344.1k tok/s`** (`+20%` vs `v1`, `2.65×` mHC) | **`66.4 GB`** (`-7.0 GB` vs `v1`, `-45 GB` vs mHC) | **`0.89117 / 0.81134`** (Live 49B `#1`: `0.698752 @32k`!) | Maximum BPB / foundation flagship |
 | **`Clean-CLB` (`1-Role`, Strict Drop-In)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.620%`) | Asymmetric rational $\gamma \in (0.32, 1.06)$ | **`385.2k tok/s`** (`2.97×` mHC, `2.03×` `SimpleHC+CL`) | **`60.1 GB`** (`-51 GB` vs mHC) | **`0.89347`** (`-0.0111` vs `iHC`, `-0.0161` vs mHC) | **1T–10T / 70B-MoE pure drop-in backbone** |
-| **`Clean-CLB` (`1-Role`, `S=4, G=24`)** | 4-stream Cayley $\mathrm{SO}(4)$ (`+0.932%`) | Asymmetric rational carry | **`394.9k tok/s`** (`3.04×` mHC) | **`50.1 GB`** (`-61 GB` vs mHC) | `0.89648` (`-0.0081` vs `iHC`, `-0.0131` vs mHC) | Ultra-low-VRAM / high-TP clusters |
+| **`Clean-CLB` (`1-Role`, `S=4, G=24`)** | 4-stream Cayley $\mathrm{SO}(4)$ (`+0.932%`) | Asymmetric rational carry | **`394.9k tok/s`** (`3.04×` mHC) | **`50.1 GB`** (`-61 GB` vs mHC) | `0.89648` (`-0.0081` vs `iHC`, `-0.0131` vs mHC) | **8B FP8 Dense & sparse MoE sweet spot** |
+| **`Clean-CLB` (`1-Role`, `S=2` or `block_stride=2`)** | 2-stream $\mathrm{SO}(2)$ / block-level stride | Asymmetric rational carry | Ultra-lean (`4×` less HBM than `S=8`) | Minimal (`+0.2–0.9 GiB` direct) | *Benchmarking post-49B* | Extreme FP8/NVFP4 throughput-bound clusters |
 
 ---
 
@@ -27,7 +28,7 @@ with:
 - **Exact Step-0 linear identity**: $\gamma(0) = 1,\; \gamma'(0) = 1,\; \gamma''(0) = 0$ (zero second-order Jensen drift).
 - **Depth-capped upper amplification**: $\varepsilon_{\text{pos}} = \min(0.12,\, 9.0 / L)$ caps worst-case depth product $(1 + 9/L)^L \le e^9$ at any depth (100L–200L).
 - **Unclamped lower erasure**: $\varepsilon_{\text{neg}} = 0.68$ is **never** shrunk with $1/L$, ensuring single-layer closed-loop erasure of stale slots remains crisp at 80L–120L / 1T+ scale.
-- **Verified empirically**: Across 30,090 steps (`31.55B` tokens) of our live 49.152B `--formal` run (`grad_clip = 0.0`), **`max_grad_norm(500+) = 0.4961`** (`28×` quieter than `butterfly_res` v1's `13.76`, zero spikes!).
+- **Verified empirically**: Across 33,320+ steps (`34.9B` tokens) of our live 49.152B `--formal` run (`grad_clip = 0.0`), **`max_grad_norm(500+) = 0.4961`** (`28×` quieter than `butterfly_res` v1's `13.76`, zero spikes!).
 
 ### 2.2 Pure-Rational Cayley $\mathrm{SO}(S)$ & Unified Cayley Geometry $\phi(X, Y)$
 - **Zero transcendentals**: Every $2\times 2$ rotation uses the exact rational Cayley transform $(c, s) = \big(\frac{1 - t^2}{1 + t^2},\; \frac{2t}{1 + t^2}\big)$ ($c^2 + s^2 \equiv 1$ identically, zero `sin/cos`), and every energy/scale feature uses the **single bounded Cayley ratio** $\frac{a - b}{a + b} \in [-1, 1]$ (zero `log/exp/tanh`).
@@ -45,8 +46,15 @@ Packing the running $S$-stream state as `(X_hat_fp16, scale_fp32)` (`2.004 B/ele
 - **Exact analytical backward unrolling**: $X_l = \mathcal{B}_{\text{Cayley}}(-t_l)\,\operatorname{diag}(\gamma(u_{\gamma,l})^{-1})\,(X_{l+1} - w_l \odot Y_l)$, anchored every `anchor_every = 2` layers so reconstruction drift never compounds with depth.
 - **Verified**: `18/18` CUDA 6-Gate parity checks (`tests/test_clean_clb.py`, covering `S=4/8`, `G=1/24`, `1-Role/3-Role`, `linear/silu_rmsnorm`, finite-diff & pure-PyTorch autograd parity, exact `0.0` causality, and `--speedups exact` parity).
 
-### 3.2 Critical Hopper/Blackwell Rule: Single-Warp (`num_warps=1`)
-Because `Clean-CLB` kernels compute `12–26` per-group inner-product reductions (`tl.sum(..., axis=0)`) per token, `num_warps > 1` forces Triton to emit shared-memory round-trips + `bar.sync` on every reduction. Pinning **`num_warps=1`** keeps every reduction inside intra-warp `shfl.sync` registers (`2.5×–5.6×` faster on H200 SXM, enabling **`344k tok/s`** for `3-Role` and **`385k tok/s`** for `1-Role` vs `129.8k` for `mHC`!).
+### 3.2 Critical Hopper/Blackwell Rule: Single-Warp (`num_warps=1`) + Dynamic `CHUNK_T` Saturation
+Because `Clean-CLB` kernels compute `12–26` per-group inner-product reductions (`tl.sum(..., axis=0)`) per token, `num_warps > 1` forces Triton to emit shared-memory round-trips + `bar.sync` on every reduction. Pinning **`num_warps=1`** keeps every reduction inside intra-warp `shfl.sync` registers (`2.5×–5.6×` faster on H200 SXM).
+
+In backward, `_pick_bwd_chunk(BT, G)` dynamically targets `>= 4,096` warps (selecting `CHUNK_T=32` instead of `256` on `d1024 MoE BT=8192, G=16`, lifting GB300 SM occupancy `8×` from `5%` to full saturation).
+
+### 3.3 High-VRAM GB300 / FP8 / MoE Mode (`save_x_in=True` / `CLB_SAVE_X_IN=1`) & Tier-2 `ButterflyO`
+- **Stateless Non-Reversible Mode (`save_x_in=True` or `CLB_SAVE_X_IN=1`)**: On 141 GB H200 / 288 GB GB300 clusters with ample VRAM headroom (e.g., 4.7B MoE at `48/288 GiB`), saving normalized BF16 `x_hat` (`+0.88 GiB` on `d1024` MoE, `+7.5 GiB` on 8B) skips backward `X_HAT_REC` FP32 writes & reloads (`WRITE_REC=False`), eliminates the mutable `ReversibleBox` state hazard under FSDP2 per-block activation checkpointing, and fuses seed (`_clb_seed_fwd/bwd_kernel`) + `fast_rms_norm_y`.
+- **Exact Step-0 Pretrained Upcycling (`upcycle_init=True` / `CLB_UPCYCLE_INIT=1`)**: Sets exact `w_0 = 1.0` (`std_w = 0`) + zero-sum `R_c` (`std_r = 0.02`), guaranteeing **`~1e-8` Step-0 logit identity** when hot-swapping into a pretrained Dense/MoE checkpoint (e.g., Qwen3-8B / Qwen3-30B-A3B) while breaking rotational symmetry immediately on Backward Step 1 (`dL/dt != 0`).
+- **Standalone Tier-2 Activation-Mode `ButterflyO` & `ButterflyRoPE` ([`butterfly_res/butterfly_o.py`](butterfly_res/butterfly_o.py))**: Applies the exact 3-stage Global-Chord $\mathrm{SO}(H)$ head rotation directly to activations `(R @ y)` before unmodified FP8/NVFP4 `c_proj` (`+0.00 GiB` weight-copy VRAM under FSDP2, `< 0.2%` train overhead, and exact `0.000%` inference overhead via offline `fold_into_linear_(c_proj)`). Profile both on your hardware in 5 minutes with [`benchmarks/bench_clean_clb_gb300.py`](benchmarks/bench_clean_clb_gb300.py).
 
 ---
 

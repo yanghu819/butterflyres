@@ -29,7 +29,13 @@ try:
 except Exception:
     HAS_TRITON = False
 
-from .kernels_s4 import S_REF, _cayley_wing_ref, carry_gamma_ref
+from .kernels_s4 import (
+    S_REF,
+    _cayley_wing_ref,
+    _pick_bwd_chunk,
+    carry_gamma_ref,
+    triton_clb_direct_seed_generic,
+)
 
 
 class ReversibleCLBS8Box:
@@ -287,6 +293,7 @@ if HAS_TRITON:
         BT: tl.int64,
         G: tl.constexpr, DH: tl.constexpr, INV_DH: tl.constexpr, INV_8DH: tl.constexpr,
         USE_Y_FB: tl.constexpr, NEED_GEO: tl.constexpr, NEED_FLAT: tl.constexpr,
+        ADD_GX: tl.constexpr = True,
     ):
         pid = tl.program_id(0).to(tl.int64)
         bt = pid // G
@@ -381,22 +388,31 @@ if HAS_TRITON:
         )
         dot_x = (sum_gy_yh + sum_r_dot + sum_c_dot - grhox + grhog) * INV_8DH
 
-        gx0 = tl.load(GX_INOUT + xb + 0 * DH + d).to(tl.float32) + inv_in * (dm0 * y_hat + (dr0 - 2.0 * dc0 - dot_x) * xh0 + dc0 * sh + wh)
-        tl.store(GX_INOUT + xb + 0 * DH + d, gx0.to(GX_INOUT.dtype.element_ty))
-        gx1 = tl.load(GX_INOUT + xb + 1 * DH + d).to(tl.float32) + inv_in * (dm1 * y_hat + (dr1 - 2.0 * dc1 - dot_x) * xh1 + dc1 * sh + wh)
-        tl.store(GX_INOUT + xb + 1 * DH + d, gx1.to(GX_INOUT.dtype.element_ty))
-        gx2 = tl.load(GX_INOUT + xb + 2 * DH + d).to(tl.float32) + inv_in * (dm2 * y_hat + (dr2 - 2.0 * dc2 - dot_x) * xh2 + dc2 * sh + wh)
-        tl.store(GX_INOUT + xb + 2 * DH + d, gx2.to(GX_INOUT.dtype.element_ty))
-        gx3 = tl.load(GX_INOUT + xb + 3 * DH + d).to(tl.float32) + inv_in * (dm3 * y_hat + (dr3 - 2.0 * dc3 - dot_x) * xh3 + dc3 * sh + wh)
-        tl.store(GX_INOUT + xb + 3 * DH + d, gx3.to(GX_INOUT.dtype.element_ty))
-        gx4 = tl.load(GX_INOUT + xb + 4 * DH + d).to(tl.float32) + inv_in * (dm4 * y_hat + (dr4 - 2.0 * dc4 - dot_x) * xh4 + dc4 * sh + wh)
-        tl.store(GX_INOUT + xb + 4 * DH + d, gx4.to(GX_INOUT.dtype.element_ty))
-        gx5 = tl.load(GX_INOUT + xb + 5 * DH + d).to(tl.float32) + inv_in * (dm5 * y_hat + (dr5 - 2.0 * dc5 - dot_x) * xh5 + dc5 * sh + wh)
-        tl.store(GX_INOUT + xb + 5 * DH + d, gx5.to(GX_INOUT.dtype.element_ty))
-        gx6 = tl.load(GX_INOUT + xb + 6 * DH + d).to(tl.float32) + inv_in * (dm6 * y_hat + (dr6 - 2.0 * dc6 - dot_x) * xh6 + dc6 * sh + wh)
-        tl.store(GX_INOUT + xb + 6 * DH + d, gx6.to(GX_INOUT.dtype.element_ty))
-        gx7 = tl.load(GX_INOUT + xb + 7 * DH + d).to(tl.float32) + inv_in * (dm7 * y_hat + (dr7 - 2.0 * dc7 - dot_x) * xh7 + dc7 * sh + wh)
-        tl.store(GX_INOUT + xb + 7 * DH + d, gx7.to(GX_INOUT.dtype.element_ty))
+        d0 = inv_in * (dm0 * y_hat + (dr0 - 2.0 * dc0 - dot_x) * xh0 + dc0 * sh + wh)
+        d1 = inv_in * (dm1 * y_hat + (dr1 - 2.0 * dc1 - dot_x) * xh1 + dc1 * sh + wh)
+        d2 = inv_in * (dm2 * y_hat + (dr2 - 2.0 * dc2 - dot_x) * xh2 + dc2 * sh + wh)
+        d3 = inv_in * (dm3 * y_hat + (dr3 - 2.0 * dc3 - dot_x) * xh3 + dc3 * sh + wh)
+        d4 = inv_in * (dm4 * y_hat + (dr4 - 2.0 * dc4 - dot_x) * xh4 + dc4 * sh + wh)
+        d5 = inv_in * (dm5 * y_hat + (dr5 - 2.0 * dc5 - dot_x) * xh5 + dc5 * sh + wh)
+        d6 = inv_in * (dm6 * y_hat + (dr6 - 2.0 * dc6 - dot_x) * xh6 + dc6 * sh + wh)
+        d7 = inv_in * (dm7 * y_hat + (dr7 - 2.0 * dc7 - dot_x) * xh7 + dc7 * sh + wh)
+        if ADD_GX:
+            d0 += tl.load(GX_INOUT + xb + 0 * DH + d).to(tl.float32)
+            d1 += tl.load(GX_INOUT + xb + 1 * DH + d).to(tl.float32)
+            d2 += tl.load(GX_INOUT + xb + 2 * DH + d).to(tl.float32)
+            d3 += tl.load(GX_INOUT + xb + 3 * DH + d).to(tl.float32)
+            d4 += tl.load(GX_INOUT + xb + 4 * DH + d).to(tl.float32)
+            d5 += tl.load(GX_INOUT + xb + 5 * DH + d).to(tl.float32)
+            d6 += tl.load(GX_INOUT + xb + 6 * DH + d).to(tl.float32)
+            d7 += tl.load(GX_INOUT + xb + 7 * DH + d).to(tl.float32)
+        tl.store(GX_INOUT + xb + 0 * DH + d, d0.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 1 * DH + d, d1.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 2 * DH + d, d2.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 3 * DH + d, d3.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 4 * DH + d, d4.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 5 * DH + d, d5.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 6 * DH + d, d6.to(GX_INOUT.dtype.element_ty))
+        tl.store(GX_INOUT + xb + 7 * DH + d, d7.to(GX_INOUT.dtype.element_ty))
 
     @triton.jit
     def _clb_s8_rev_step_fwd_kernel(
@@ -481,14 +497,14 @@ if HAS_TRITON:
         ) * INV_8DH + 1e-6
         inv_o = tl.rsqrt(ms_o)
         tl.store(SCALE_OUT + pid, 1.0 / inv_o)
-        tl.store(X_HAT_OUT + xb + 0 * DH + d, (n0 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 1 * DH + d, (n1 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 2 * DH + d, (n2 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 3 * DH + d, (n3 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 4 * DH + d, (n4 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 5 * DH + d, (n5 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 6 * DH + d, (n6 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 7 * DH + d, (n7 * inv_o).to(tl.float16), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 0 * DH + d, (n0 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 1 * DH + d, (n1 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 2 * DH + d, (n2 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 3 * DH + d, (n3 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 4 * DH + d, (n4 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 5 * DH + d, (n5 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 6 * DH + d, (n6 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 7 * DH + d, (n7 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
 
         for ri in tl.static_range(R):
             rb = 28 + 8 * ri
@@ -518,6 +534,7 @@ if HAS_TRITON:
         EPS_POS: tl.constexpr, EPS_NEG: tl.constexpr, REVERSE_BF: tl.constexpr,
         HAS_GX_OUT: tl.constexpr, HAS_SEM: tl.constexpr, HAS_GEO_C: tl.constexpr,
         USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
+        WRITE_REC: tl.constexpr = True,
     ):
         pid = tl.program_id(0)
         g = pid % G
@@ -793,20 +810,21 @@ if HAS_TRITON:
                 for ti in tl.static_range(12):
                     _store_dctrl_j(DCTRL_SEM, DCTRL_GEO_G, cb, cgb, ti, zero_b, HAS_SEM, HAS_GEO_C)
 
-            ms_in = (
-                tl.sum(r0 * r0) + tl.sum(r1 * r1) + tl.sum(r2 * r2) + tl.sum(r3 * r3)
-                + tl.sum(r4 * r4) + tl.sum(r5 * r5) + tl.sum(r6 * r6) + tl.sum(r7 * r7)
-            ) * INV_8DH + 1e-6
-            inv_in = tl.rsqrt(ms_in)
-            tl.store(SCALE_REC + bg, 1.0 / inv_in)
-            tl.store(X_HAT_REC + xb + 0 * DH + d, (r0 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 1 * DH + d, (r1 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 2 * DH + d, (r2 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 3 * DH + d, (r3 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 4 * DH + d, (r4 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 5 * DH + d, (r5 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 6 * DH + d, (r6 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 7 * DH + d, (r7 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+            if WRITE_REC:
+                ms_in = (
+                    tl.sum(r0 * r0) + tl.sum(r1 * r1) + tl.sum(r2 * r2) + tl.sum(r3 * r3)
+                    + tl.sum(r4 * r4) + tl.sum(r5 * r5) + tl.sum(r6 * r6) + tl.sum(r7 * r7)
+                ) * INV_8DH + 1e-6
+                inv_in = tl.rsqrt(ms_in)
+                tl.store(SCALE_REC + bg, 1.0 / inv_in)
+                tl.store(X_HAT_REC + xb + 0 * DH + d, (r0 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 1 * DH + d, (r1 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 2 * DH + d, (r2 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 3 * DH + d, (r3 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 4 * DH + d, (r4 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 5 * DH + d, (r5 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 6 * DH + d, (r6 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 7 * DH + d, (r7 * inv_in).to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
 
             tl.store(GX_IN + xb + 0 * DH + d, gn0.to(GX_IN.dtype.element_ty), eviction_policy="evict_first")
             tl.store(GX_IN + xb + 1 * DH + d, gn1.to(GX_IN.dtype.element_ty), eviction_policy="evict_first")
@@ -1011,8 +1029,7 @@ if HAS_TRITON:
             d_sem = torch.empty((B, T, G, c_dim), device=yc.device, dtype=ctx.sem_dtype) if ctx.has_sem else yc
             d_geo = torch.empty((G, BT, c_dim), device=yc.device, dtype=ctx.geo_dtype) if ctx.has_geo_c else yc
 
-            CHUNK_T = 256 if BT >= 2048 else (64 if BT >= 256 else 16)
-            n_chunks = (BT + CHUNK_T - 1) // CHUNK_T
+            CHUNK_T, n_chunks = _pick_bwd_chunk(BT, G)
             gp0_part = torch.empty((n_chunks, G, 28), device=yc.device, dtype=torch.float32)
             grc_part = torch.empty((n_chunks, R, G, 8, Dh), device=yc.device, dtype=torch.float32)
 
@@ -1029,6 +1046,7 @@ if HAS_TRITON:
                 EPS_POS=ctx.eps_pos, EPS_NEG=ctx.eps_neg, REVERSE_BF=ctx.reverse_bf,
                 HAS_GX_OUT=has_gx_out, HAS_SEM=ctx.has_sem, HAS_GEO_C=ctx.has_geo_c,
                 USE_ROT=ctx.use_rot, USE_DAMP=ctx.use_damp,
+                WRITE_REC=True,
                 num_warps=1,
             )
 
@@ -1043,6 +1061,155 @@ if HAS_TRITON:
                 (d_sem if ctx.has_sem else None),
                 (d_geo if ctx.has_geo_c else None),
                 None, None, None, None, None, None,
+            )
+
+    class _CLBS8DirectFeat26Fn(torch.autograd.Function):
+        """Stateless non-reversible Feat26 (reads saved x_hat_in directly, zero FP32 box._x_hat_buf, FSDP2 AC safe)."""
+        @staticmethod
+        def forward(
+            ctx, x_hat_in: torch.Tensor, scale_in: torch.Tensor, y: torch.Tensor,
+            use_y_fb: bool, need_geo: bool, need_flat: bool,
+        ):
+            B, T, G, Dh = y.shape
+            BT = B * T
+            yc = y.contiguous()
+            xhc = x_hat_in.contiguous()
+            scc = scale_in.contiguous()
+            f26_g = torch.empty((G, BT, 26), device=yc.device, dtype=yc.dtype) if need_geo else None
+            phi_flat = torch.empty((BT, G * 26), device=yc.device, dtype=yc.dtype) if need_flat else None
+            _clb_s8_feat26_fwd_kernel[(BT * G,)](
+                xhc, scc, yc,
+                f26_g if need_geo else yc,
+                phi_flat if need_flat else yc,
+                BT, G=G, DH=Dh, INV_DH=1.0 / Dh,
+                USE_Y_FB=bool(use_y_fb), NEED_GEO=bool(need_geo), NEED_FLAT=bool(need_flat),
+                num_warps=1,
+            )
+            ctx.save_for_backward(xhc, scc, yc)
+            ctx.use_y_fb = bool(use_y_fb)
+            ctx.need_geo = bool(need_geo)
+            ctx.need_flat = bool(need_flat)
+            return f26_g, phi_flat
+
+        @staticmethod
+        def backward(ctx, df26_g: Optional[torch.Tensor], dphi_flat: Optional[torch.Tensor]):
+            xhc, scc, yc = ctx.saved_tensors
+            B, T, G, Dh = yc.shape
+            BT = B * T
+            has_g = ctx.need_geo and (df26_g is not None)
+            has_f = ctx.need_flat and (dphi_flat is not None)
+            gx_feat = torch.empty_like(xhc)
+            gy_feat = torch.empty_like(yc)
+            if has_g or has_f:
+                _clb_s8_feat26_bwd_inplace_kernel[(BT * G,)](
+                    xhc, scc, yc,
+                    df26_g.contiguous() if has_g else yc,
+                    dphi_flat.contiguous() if has_f else yc,
+                    gx_feat, gy_feat,
+                    BT, G=G, DH=Dh, INV_DH=1.0 / Dh, INV_8DH=1.0 / (8 * Dh),
+                    USE_Y_FB=ctx.use_y_fb, NEED_GEO=has_g, NEED_FLAT=has_f,
+                    ADD_GX=False, num_warps=1,
+                )
+            else:
+                gx_feat.zero_()
+                gy_feat.zero_()
+            return gx_feat, None, gy_feat, None, None, None
+
+    class _CLBS8DirectStepFn(torch.autograd.Function):
+        """Stateless non-reversible S=8 step (save_x_in=True): skips FP32 X_HAT_REC writes, FSDP2 block-AC safe."""
+        @staticmethod
+        def forward(
+            ctx, x_hat_in, scale_in, y, p_0, rc_next, ctrl_sem, ctrl_geo_g,
+            eps_pos: float, eps_neg: float, reverse_bf: bool, use_rot: bool,
+        ):
+            B, T, G, Dh = y.shape
+            BT = B * T
+            R = rc_next.shape[0]
+            c_dim = 28 + 8 * R
+            has_sem = ctrl_sem is not None
+            has_geo_c = ctrl_geo_g is not None
+            use_damp = (eps_pos > 0.0) or (eps_neg > 0.0)
+
+            yc = y.contiguous()
+            p0c = p_0.contiguous()
+            rcc = rc_next.contiguous()
+            semc = ctrl_sem.contiguous() if has_sem else yc
+            geoc = ctrl_geo_g.contiguous() if has_geo_c else yc
+
+            x_hat_out = torch.empty_like(x_hat_in)
+            scale_out = torch.empty_like(scale_in)
+            u_out = torch.empty((R, B, T, G, Dh), device=yc.device, dtype=yc.dtype)
+
+            _clb_s8_rev_step_fwd_kernel[(BT * G,)](
+                x_hat_in.contiguous(), scale_in.contiguous(), yc,
+                p0c, rcc, semc, geoc,
+                x_hat_out, scale_out, u_out,
+                BT, BT * G * Dh,
+                G=G, DH=Dh, R=R, C_DIM=c_dim,
+                INV_8DH=1.0 / (8 * Dh), EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg), REVERSE_BF=bool(reverse_bf),
+                HAS_SEM=bool(has_sem), HAS_GEO_C=bool(has_geo_c),
+                USE_ROT=bool(use_rot), USE_DAMP=bool(use_damp),
+                num_warps=1,
+            )
+            ctx.save_for_backward(
+                yc, p0c, rcc,
+                semc if has_sem else None,
+                geoc if has_geo_c else None,
+                x_hat_out, scale_out,
+            )
+            ctx.mark_non_differentiable(scale_out)
+            ctx.eps_pos = float(eps_pos)
+            ctx.eps_neg = float(eps_neg)
+            ctx.reverse_bf = bool(reverse_bf)
+            ctx.has_sem = has_sem
+            ctx.has_geo_c = has_geo_c
+            ctx.use_rot = bool(use_rot)
+            ctx.use_damp = bool(use_damp)
+            ctx.sem_dtype = ctrl_sem.dtype if has_sem else yc.dtype
+            ctx.geo_dtype = ctrl_geo_g.dtype if has_geo_c else yc.dtype
+            return x_hat_out, scale_out, u_out
+
+        @staticmethod
+        def backward(ctx, gx_out, _gscale_out, du: torch.Tensor):
+            yc, p0c, rcc, semc, geoc, x_hat_out, scale_out = ctx.saved_tensors
+            B, T, G, Dh = yc.shape
+            BT = B * T
+            R = rcc.shape[0]
+            c_dim = 28 + 8 * R
+            has_gx_out = gx_out is not None
+
+            gx_in = torch.empty((B, T, G, 8, Dh), device=yc.device, dtype=x_hat_out.dtype)
+            gy_step = torch.empty_like(yc)
+            d_sem = torch.empty((B, T, G, c_dim), device=yc.device, dtype=ctx.sem_dtype) if ctx.has_sem else yc
+            d_geo = torch.empty((G, BT, c_dim), device=yc.device, dtype=ctx.geo_dtype) if ctx.has_geo_c else yc
+
+            CHUNK_T, n_chunks = _pick_bwd_chunk(BT, G)
+            gp0_part = torch.empty((n_chunks, G, 28), device=yc.device, dtype=torch.float32)
+            grc_part = torch.empty((n_chunks, R, G, 8, Dh), device=yc.device, dtype=torch.float32)
+
+            _clb_s8_rev_step_bwd_kernel[(n_chunks * G,)](
+                x_hat_out, scale_out, yc,
+                p0c, rcc,
+                semc if ctx.has_sem else yc, geoc if ctx.has_geo_c else yc,
+                du.contiguous(), gx_out.contiguous() if has_gx_out else x_hat_out,
+                x_hat_out, scale_out, gx_in, gy_step, d_sem, d_geo,
+                gp0_part, grc_part,
+                BT, BT * G * Dh,
+                G=G, DH=Dh, R=R, C_DIM=c_dim,
+                CHUNK_T=CHUNK_T, INV_8DH=1.0 / (8 * Dh),
+                EPS_POS=ctx.eps_pos, EPS_NEG=ctx.eps_neg, REVERSE_BF=ctx.reverse_bf,
+                HAS_GX_OUT=has_gx_out, HAS_SEM=ctx.has_sem, HAS_GEO_C=ctx.has_geo_c,
+                USE_ROT=ctx.use_rot, USE_DAMP=ctx.use_damp,
+                WRITE_REC=False,
+                num_warps=1,
+            )
+            d_p0 = gp0_part.sum(dim=0).to(p0c.dtype)
+            d_rc = grc_part.sum(dim=0).to(rcc.dtype)
+            return (
+                gx_in, None, gy_step, d_p0, d_rc,
+                (d_sem if ctx.has_sem else None),
+                (d_geo if ctx.has_geo_c else None),
+                None, None, None, None,
             )
 
 
@@ -1067,4 +1234,22 @@ def triton_clb_s8_rev_step(
     return _CLBS8RevStepFn.apply(
         tok_mid, y, p_0, rc_next, ctrl_sem, ctrl_geo_g,
         box, is_anchor, eps_pos, eps_neg, reverse_bf, use_rot,
+    )
+
+
+def triton_clb_s8_direct_seed(x0, rc0, G: int):
+    return triton_clb_direct_seed_generic(x0, rc0, G, 8)
+
+
+def triton_clb_s8_direct_feat26(x_hat_in, scale_in, y, use_y_fb: bool, need_geo: bool, need_flat: bool):
+    return _CLBS8DirectFeat26Fn.apply(x_hat_in, scale_in, y, use_y_fb, need_geo, need_flat)
+
+
+def triton_clb_s8_direct_step(
+    x_hat_in, scale_in, y, p_0, rc_next, ctrl_sem, ctrl_geo_g,
+    eps_pos: float, eps_neg: float, reverse_bf: bool, use_rot: bool,
+):
+    return _CLBS8DirectStepFn.apply(
+        x_hat_in, scale_in, y, p_0, rc_next, ctrl_sem, ctrl_geo_g,
+        eps_pos, eps_neg, reverse_bf, use_rot,
     )

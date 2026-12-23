@@ -96,18 +96,20 @@ Beyond NextTransformer 49B ([PR #128](https://github.com/Interactive-Active-AI/N
 ```text
 butterflyres/
 ├── clean_clb/                        # Next-gen Zero-x0 Pure Rational Closed-Loop Butterfly (23L / FFN 5888, +0.836% FLOPs)
-│   ├── __init__.py                   # 4-equation CleanCLBSublayer & CleanCLBModel (S=4/8, G=1/24, 1-Role & 3-Role)
-│   ├── kernels_s4.py                 # Single-warp reversible Cayley SO(4) + asymmetric rational carry Triton kernels
-│   ├── kernels_s8.py                 # Single-warp reversible Cayley SO(8) + asymmetric rational carry Triton kernels
+│   ├── __init__.py                   # 4-equation CleanCLBModel (S=2/4/8, 1/3-Role, save_x_in, block_stride, upcycle_init)
+│   ├── kernels_s2.py                 # Ultra-lean 2-stream Cayley SO(2) Triton kernels (4x less state HBM than S=8)
+│   ├── kernels_s4.py                 # Single-warp Cayley SO(4) Triton kernels + fused seed & fast_rms_norm_y
+│   ├── kernels_s8.py                 # Single-warp Cayley SO(8) Triton kernels (CHUNK_T=32 occupancy + stateless direct mode)
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank_h=64, eps=(0.12, 0.68), anchor=2)
 │   └── config.json                   # Calibrated official v2_grid formal config (+0.8355% FLOPs, unknown={})
-├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin (bit-for-bit frozen)
+├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin + standalone Tier-2 modules
 │   ├── __init__.py                   # ButterflySublayer, ButterflyReadout, ButterflyResModel (232 lines)
 │   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
+│   ├── butterfly_o.py                # Standalone Tier-2 Activation-Mode SO(H) ButterflyO (+0 GiB FSDP2, offline fold) & ButterflyRoPE
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank=56, 23L / FFN 6016)
 │   └── config.json                   # Calibrated formal configuration (+0.877% FLOPs)
-├── benchmarks/                       # External benchmarks: SWE-PreTrain (PR #1), Slowrun, Modded-NanoGPT
-├── tests/                            # CPU CI + 18-case CUDA 6-Gate Triton/PyTorch parity tests (clean_clb & butterfly_res)
+├── benchmarks/                       # External benchmarks + GB300/MoE 5-min CUDA micro-benchmark (bench_clean_clb_gb300.py)
+├── tests/                            # CPU CI + CUDA 6-Gate parity + GB300/ButterflyO/upcycling verification (test_gb300_suite.py)
 ├── calibration/                      # Official reference-aten-math-v2 cost proofs (clean_clb-2026-12-22, butterfly_res, butterfly_hydra)
 ├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
 ├── experiments/butterfly_hydra/      # Orthogonal n-gram + Canon follow-up (32k CORE #4 = 33.10%, ModelScope b026b74c)

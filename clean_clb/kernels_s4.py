@@ -34,7 +34,7 @@ def can_use_clb_triton(x: torch.Tensor, dh: int, streams: int) -> bool:
         HAS_TRITON
         and os.environ.get("CLB_TRITON", "1") != "0"
         and x.is_cuda
-        and streams in (4, 8)
+        and streams in (2, 4, 8)
         and dh in (32, 64)
         and not isinstance(x, FakeTensor)
         and x.device.type != "meta"
@@ -42,11 +42,22 @@ def can_use_clb_triton(x: torch.Tensor, dh: int, streams: int) -> bool:
     )
 
 
-def _pick_bwd_chunk(bt: int) -> tuple[int, int]:
-    for c in (256, 128, 64, 32, 16, 8, 4, 1):
+def _pick_bwd_chunk(bt: int, g: int = 1) -> tuple[int, int]:
+    """Pick backward CHUNK_T to saturate Hopper/Blackwell SMs (>= 4096 warps when possible).
+
+    Avoids the CHUNK_T=256 single-wave occupancy collapse (e.g. BT=8192, G=16 -> 512 warps = 5% on GB300).
+    """
+    env_c = os.environ.get("CLB_BWD_CHUNK_T", "")
+    if env_c.isdigit() and int(env_c) > 0:
+        c = min(int(env_c), max(1, bt))
+        return c, (bt + c - 1) // c
+    for c in (64, 32, 16, 8, 4, 1):
+        if bt >= c and ((bt + c - 1) // c) * max(1, g) >= 4096:
+            return c, (bt + c - 1) // c
+    for c in (32, 16, 8, 4, 1):
         if bt >= c:
             return c, (bt + c - 1) // c
-    return 1, bt
+    return 1, max(1, bt)
 
 
 # ------------------------------------------------------------------
@@ -224,6 +235,205 @@ def silu_rmsnorm(z: torch.Tensor, eps: float = 1e-6, scale: float = 1.0) -> torc
         return _SiLURMSNormFn.apply(z, eps, scale)
     h = torch.nn.functional.silu(z.float())
     return (h * (torch.rsqrt(h.square().mean(dim=-1, keepdim=True) + eps) * scale)).to(z.dtype)
+
+
+if HAS_TRITON:
+    @triton.jit
+    def _fast_rmsnorm_fwd_kernel(X, Y, R, D: tl.constexpr, BD: tl.constexpr, EPS: tl.constexpr):
+        pid = tl.program_id(0).to(tl.int64)
+        offs = tl.arange(0, BD)
+        mask = offs < D
+        x = tl.load(X + pid * D + offs, mask=mask, other=0.0).to(tl.float32)
+        inv = tl.rsqrt(tl.sum(x * x, axis=0) / D + EPS)
+        tl.store(R + pid, inv)
+        tl.store(Y + pid * D + offs, (x * inv).to(Y.dtype.element_ty), mask=mask)
+
+    @triton.jit
+    def _fast_rmsnorm_bwd_kernel(X, DY, R, DX, D: tl.constexpr, BD: tl.constexpr):
+        pid = tl.program_id(0).to(tl.int64)
+        offs = tl.arange(0, BD)
+        mask = offs < D
+        x = tl.load(X + pid * D + offs, mask=mask, other=0.0).to(tl.float32)
+        dy = tl.load(DY + pid * D + offs, mask=mask, other=0.0).to(tl.float32)
+        inv = tl.load(R + pid).to(tl.float32)
+        xh = x * inv
+        dot = tl.sum(dy * xh, axis=0) / D
+        tl.store(DX + pid * D + offs, (inv * (dy - dot * xh)).to(DX.dtype.element_ty), mask=mask)
+
+    class _FastRMSNormFn(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x: torch.Tensor, eps: float):
+            xc = x.contiguous()
+            D = xc.shape[-1]
+            N = xc.numel() // D
+            y = torch.empty_like(xc)
+            r = torch.empty((N,), device=xc.device, dtype=torch.float32)
+            BD = triton.next_power_of_2(D)
+            _fast_rmsnorm_fwd_kernel[(N,)](xc, y, r, D=D, BD=BD, EPS=float(eps), num_warps=4 if BD >= 1024 else 2)
+            ctx.save_for_backward(xc, r)
+            return y
+
+        @staticmethod
+        def backward(ctx, dy: torch.Tensor):
+            xc, r = ctx.saved_tensors
+            D = xc.shape[-1]
+            N = xc.numel() // D
+            dx = torch.empty_like(xc)
+            BD = triton.next_power_of_2(D)
+            _fast_rmsnorm_bwd_kernel[(N,)](xc, dy.contiguous(), r, dx, D=D, BD=BD, num_warps=4 if BD >= 1024 else 2)
+            return dx, None
+
+    @triton.jit
+    def _clb_seed_fwd_kernel(
+        X0, RC0, X_HAT_OUT, SCALE_OUT, U0_OUT,
+        BT_GDH: tl.int64,
+        G: tl.constexpr, S: tl.constexpr, DH: tl.constexpr, R: tl.constexpr, INV_DH: tl.constexpr,
+    ):
+        """Fused single-warp seed kernel for S in {2, 4, 8} (eliminates ~18 eager FP32 kernels)."""
+        bg = tl.program_id(0).to(tl.int64)
+        g = bg % G
+        d = tl.arange(0, DH)
+        db = bg * DH
+        xb = bg * (S * DH)
+
+        x = tl.load(X0 + db + d).to(tl.float32)
+        inv = tl.rsqrt(tl.sum(x * x, axis=0) * INV_DH + 1e-6)
+        tl.store(SCALE_OUT + bg, 1.0 / inv)
+        xh = (x * inv).to(X_HAT_OUT.dtype.element_ty)
+        for si in tl.static_range(S):
+            tl.store(X_HAT_OUT + xb + si * DH + d, xh)
+
+        gnd = G * (S * DH)
+        wb = g * (S * DH)
+        for ri in tl.static_range(R):
+            c_sum = tl.zeros((DH,), dtype=tl.float32)
+            for si in tl.static_range(S):
+                c_sum += tl.load(RC0 + ri * gnd + wb + si * DH + d, eviction_policy="evict_last").to(tl.float32)
+            tl.store(U0_OUT + ri * BT_GDH + db + d, (c_sum * x).to(U0_OUT.dtype.element_ty))
+
+    @triton.jit
+    def _clb_seed_bwd_kernel(
+        X0, RC0, DU0, GX_OUT, DX0_OUT, GRC0_PART,
+        BT: tl.int64, BT_GDH: tl.int64,
+        G: tl.constexpr, S: tl.constexpr, DH: tl.constexpr, R: tl.constexpr, CHUNK_T: tl.constexpr,
+        HAS_GX: tl.constexpr,
+    ):
+        """Fused seed backward (avoids allocating 268 MB FP32 box.gx.float().sum())."""
+        pid = tl.program_id(0)
+        chunk, g = pid // G, pid % G
+        g64, chunk64 = g.to(tl.int64), chunk.to(tl.int64)
+        d = tl.arange(0, DH)
+        gnd = G * (S * DH)
+        wb = g64 * (S * DH)
+
+        c0 = tl.zeros((DH,), dtype=tl.float32)
+        for si in tl.static_range(S):
+            c0 += tl.load(RC0 + 0 * gnd + wb + si * DH + d, eviction_policy="evict_last").to(tl.float32)
+        grc0 = tl.zeros((DH,), dtype=tl.float32)
+        if R == 3:
+            c1 = tl.zeros((DH,), dtype=tl.float32)
+            c2 = tl.zeros((DH,), dtype=tl.float32)
+            for si in tl.static_range(S):
+                c1 += tl.load(RC0 + 1 * gnd + wb + si * DH + d, eviction_policy="evict_last").to(tl.float32)
+                c2 += tl.load(RC0 + 2 * gnd + wb + si * DH + d, eviction_policy="evict_last").to(tl.float32)
+            grc1 = tl.zeros((DH,), dtype=tl.float32)
+            grc2 = tl.zeros((DH,), dtype=tl.float32)
+
+        t_start = chunk64 * CHUNK_T
+        t_end = tl.minimum(t_start + CHUNK_T, BT)
+        for bt in range(t_start, t_end):
+            bg = bt * G + g64
+            db = bg * DH
+            xb = bg * (S * DH)
+            x = tl.load(X0 + db + d).to(tl.float32)
+            du0 = tl.load(DU0 + 0 * BT_GDH + db + d).to(tl.float32)
+            dx = c0 * du0
+            grc0 += du0 * x
+            if R == 3:
+                du1 = tl.load(DU0 + 1 * BT_GDH + db + d).to(tl.float32)
+                du2 = tl.load(DU0 + 2 * BT_GDH + db + d).to(tl.float32)
+                dx += c1 * du1 + c2 * du2
+                grc1 += du1 * x
+                grc2 += du2 * x
+            if HAS_GX:
+                for si in tl.static_range(S):
+                    dx += tl.load(GX_OUT + xb + si * DH + d, eviction_policy="evict_first").to(tl.float32)
+            tl.store(DX0_OUT + db + d, dx.to(DX0_OUT.dtype.element_ty))
+
+        rb = chunk64 * (R * G * DH) + g64 * DH
+        tl.store(GRC0_PART + rb + 0 * (G * DH) + d, grc0)
+        if R == 3:
+            tl.store(GRC0_PART + rb + 1 * (G * DH) + d, grc1)
+            tl.store(GRC0_PART + rb + 2 * (G * DH) + d, grc2)
+
+    class _CLBDirectSeedFn(torch.autograd.Function):
+        """Stateless fused Triton seed for save_x_in=True (x_hat stored in x0.dtype to match autograd gx)."""
+        @staticmethod
+        def forward(ctx, x0: torch.Tensor, rc0: torch.Tensor, G: int, S: int):
+            B, T, D = x0.shape
+            Dh = D // G
+            R = rc0.shape[0]
+            BT = B * T
+            x0c = x0.contiguous()
+            rc0c = rc0.contiguous()
+            x_hat = torch.empty((B, T, G, S, Dh), device=x0c.device, dtype=x0c.dtype)
+            scale = torch.empty((B, T, G), device=x0c.device, dtype=torch.float32)
+            u0 = torch.empty((R, B, T, G, Dh), device=x0c.device, dtype=x0c.dtype)
+            _clb_seed_fwd_kernel[(BT * G,)](
+                x0c, rc0c, x_hat, scale, u0, BT * G * Dh,
+                G=G, S=S, DH=Dh, R=R, INV_DH=1.0 / Dh, num_warps=1,
+            )
+            ctx.save_for_backward(x0c, rc0c)
+            ctx.mark_non_differentiable(scale)
+            ctx.G = G
+            ctx.S = S
+            ctx.rc0_dtype = rc0.dtype
+            return x_hat, scale, u0
+
+        @staticmethod
+        def backward(ctx, gx_out, _gscale, du0):
+            x0c, rc0c = ctx.saved_tensors
+            B, T, D = x0c.shape
+            G, S = ctx.G, ctx.S
+            Dh = D // G
+            R = rc0c.shape[0]
+            BT = B * T
+            chunk_t, n_chunks = _pick_bwd_chunk(BT, G)
+            has_gx = gx_out is not None
+            dx0 = torch.empty_like(x0c)
+            grc_part = torch.empty((n_chunks, R, G, Dh), device=x0c.device, dtype=torch.float32)
+            _clb_seed_bwd_kernel[(n_chunks * G,)](
+                x0c, rc0c, du0.contiguous(),
+                gx_out.contiguous() if has_gx else x0c,
+                dx0, grc_part,
+                BT, BT * G * Dh,
+                G=G, S=S, DH=Dh, R=R, CHUNK_T=chunk_t, HAS_GX=has_gx, num_warps=1,
+            )
+            drc0 = grc_part.sum(dim=0).unsqueeze(-2).expand(R, G, S, Dh).to(ctx.rc0_dtype).contiguous()
+            return dx0, drc0, None, None
+
+
+def fast_rms_norm_y(y: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """Fused single-pass RMSNorm (no affine weight) avoiding aten::linalg_vector_norm overhead."""
+    if (
+        HAS_TRITON
+        and y.is_cuda
+        and y.shape[-1] <= 8192
+        and not isinstance(y, FakeTensor)
+        and y.device.type != "meta"
+        and _len_torch_dispatch_stack() == 0
+    ):
+        return _FastRMSNormFn.apply(y, eps)
+    yf = y.float()
+    return (yf * torch.rsqrt(yf.square().mean(dim=-1, keepdim=True) + eps)).to(y.dtype)
+
+
+def triton_clb_direct_seed_generic(x0: torch.Tensor, rc0: torch.Tensor, groups: int, streams: int):
+    return _CLBDirectSeedFn.apply(x0, rc0, groups, streams)
+
+
+def triton_clb_s4_direct_seed(x0: torch.Tensor, rc0: torch.Tensor, groups: int):
+    return _CLBDirectSeedFn.apply(x0, rc0, groups, 4)
 
 
 # ------------------------------------------------------------------
@@ -428,10 +638,10 @@ if HAS_TRITON:
         inv_o = tl.rsqrt((tl.sum(n0 * n0) + tl.sum(n1 * n1) + tl.sum(n2 * n2) + tl.sum(n3 * n3)) * INV_NDH + 1e-6)
         s_o = 1.0 / inv_o
         tl.store(SCALE_OUT + pid, s_o)
-        tl.store(X_HAT_OUT + xb + 0 * DH + d, (n0 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 1 * DH + d, (n1 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 2 * DH + d, (n2 * inv_o).to(tl.float16), eviction_policy="evict_first")
-        tl.store(X_HAT_OUT + xb + 3 * DH + d, (n3 * inv_o).to(tl.float16), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 0 * DH + d, (n0 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 1 * DH + d, (n1 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 2 * DH + d, (n2 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
+        tl.store(X_HAT_OUT + xb + 3 * DH + d, (n3 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
 
         r00 = _to_fp16_safe(_eval_ctrl16_j(CTRL_SEM, W_GEO, cb, wg_b, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, 14, C_DIM, HAS_DYN, HAS_GEO))
         r01 = _to_fp16_safe(_eval_ctrl16_j(CTRL_SEM, W_GEO, cb, wg_b, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, 15, C_DIM, HAS_DYN, HAS_GEO))
@@ -487,6 +697,7 @@ if HAS_TRITON:
         EPS_POS: tl.constexpr, EPS_NEG: tl.constexpr, REVERSE_BF: tl.constexpr,
         HAS_GX_OUT: tl.constexpr, HAS_DYN: tl.constexpr, HAS_GEO: tl.constexpr,
         USE_Y_FB: tl.constexpr, USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
+        WRITE_REC: tl.constexpr = True,
     ):
         pid = tl.program_id(0)
         chunk, g = pid // G, pid % G
@@ -648,11 +859,12 @@ if HAS_TRITON:
             inv_in = tl.rsqrt((tl.sum(r0 * r0) + tl.sum(r1 * r1) + tl.sum(r2 * r2) + tl.sum(r3 * r3)) * INV_NDH + 1e-6)
             s_in = 1.0 / inv_in
             xh0 = r0 * inv_in; xh1 = r1 * inv_in; xh2 = r2 * inv_in; xh3 = r3 * inv_in
-            tl.store(SCALE_REC + bg, s_in)
-            tl.store(X_HAT_REC + xb + 0 * DH + d, xh0.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 1 * DH + d, xh1.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 2 * DH + d, xh2.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
-            tl.store(X_HAT_REC + xb + 3 * DH + d, xh3.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+            if WRITE_REC:
+                tl.store(SCALE_REC + bg, s_in)
+                tl.store(X_HAT_REC + xb + 0 * DH + d, xh0.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 1 * DH + d, xh1.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 2 * DH + d, xh2.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
+                tl.store(X_HAT_REC + xb + 3 * DH + d, xh3.to(X_HAT_REC.dtype.element_ty), eviction_policy="evict_first")
 
             dctrl_v = tl.load(DCTRL_G + cg_b + c_offs, mask=c_mask, other=0.0).to(tl.float32)
             if HAS_DYN:
@@ -846,9 +1058,9 @@ class _CLBS4StepFn(torch.autograd.Function):
         use_damp = (eps_pos > 0.0) or (eps_neg > 0.0)
 
         yc = y.contiguous()
-        p0c = p_0.float().contiguous()
+        p0c = p_0.contiguous()
         rcc = rc_next.contiguous()
-        wgc = w_geo.float().contiguous() if has_geo else yc
+        wgc = w_geo.contiguous() if has_geo else yc
         cdc = ctrl_sem.contiguous() if has_dyn else yc
 
         x_hat_out = torch.empty_like(x_hat_in)
@@ -908,7 +1120,7 @@ class _CLBS4StepFn(torch.autograd.Function):
         R = rcc.shape[0]
         c_dim = 14 + 4 * R
         BT = B * T
-        chunk_t, n_chunks = _pick_bwd_chunk(BT)
+        chunk_t, n_chunks = _pick_bwd_chunk(BT, G)
 
         x_hat_rec, scale_rec, gx_in = box.next_bwd_buffers(x_hat_out, scale_out, yc.dtype)
         gy = torch.empty_like(yc)
@@ -930,6 +1142,7 @@ class _CLBS4StepFn(torch.autograd.Function):
             EPS_POS=ctx.eps_pos, EPS_NEG=ctx.eps_neg, REVERSE_BF=ctx.reverse_bf,
             HAS_GX_OUT=has_gx_out, HAS_DYN=ctx.has_dyn, HAS_GEO=ctx.has_geo,
             USE_Y_FB=ctx.use_y_fb, USE_ROT=ctx.use_rot, USE_DAMP=ctx.use_damp,
+            WRITE_REC=True,
             num_warps=1,
         )
         box.x_hat = x_hat_rec
@@ -941,6 +1154,100 @@ class _CLBS4StepFn(torch.autograd.Function):
         d_w_geo = torch.bmm(feat_g.transpose(1, 2), dctrl_g).to(ctx.wg_dtype) if ctx.has_geo else None
         d_cd = dctrl_sem if ctx.has_dyn else None
         return _gtok_out, gy, d_p0, d_rc, d_w_geo, d_cd, None, None, None, None, None, None, None
+
+
+class _CLBS4DirectStepFn(torch.autograd.Function):
+    """Stateless non-reversible S=4 step (save_x_in=True): zero FP32 X_HAT_REC writes, FSDP2 block-AC safe."""
+
+    @staticmethod
+    def forward(
+        ctx, x_hat_in, scale_in, y, p_0, rc_next, w_geo, ctrl_sem,
+        eps_pos: float, eps_neg: float, reverse_bf: bool, use_y_fb: bool, use_rot: bool,
+    ):
+        B, T, G, _, Dh = x_hat_in.shape
+        R = rc_next.shape[0]
+        c_dim = 14 + 4 * R
+        has_dyn = ctrl_sem is not None
+        has_geo = w_geo is not None
+        use_damp = (eps_pos > 0.0) or (eps_neg > 0.0)
+
+        yc = y.contiguous()
+        p0c = p_0.contiguous()
+        rcc = rc_next.contiguous()
+        wgc = w_geo.contiguous() if has_geo else yc
+        cdc = ctrl_sem.contiguous() if has_dyn else yc
+
+        x_hat_out = torch.empty_like(x_hat_in)
+        scale_out = torch.empty_like(scale_in)
+        u_out = torch.empty((R, B, T, G, Dh), device=yc.device, dtype=yc.dtype)
+        ctrl_out = torch.empty((B, T, G, c_dim), device=yc.device, dtype=torch.float16)
+
+        _clb_s4_step_fwd_kernel[(B * T * G,)](
+            x_hat_in.contiguous(), scale_in.contiguous(), yc,
+            p0c, rcc, wgc, cdc,
+            x_hat_out, scale_out, u_out, ctrl_out,
+            B * T * G, B * T * G * Dh,
+            G=G, DH=Dh, R=R, C_DIM=c_dim,
+            INV_NDH=1.0 / (4 * Dh), INV_DH=1.0 / Dh,
+            EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg), REVERSE_BF=bool(reverse_bf),
+            HAS_DYN=bool(has_dyn), HAS_GEO=bool(has_geo),
+            USE_Y_FB=bool(use_y_fb), USE_ROT=bool(use_rot), USE_DAMP=bool(use_damp),
+            num_warps=1,
+        )
+        ctx.save_for_backward(x_hat_out, scale_out, yc, ctrl_out, p0c, rcc, wgc if has_geo else None)
+        ctx.mark_non_differentiable(scale_out)
+        ctx.has_dyn = has_dyn
+        ctx.has_geo = has_geo
+        ctx.eps_pos = float(eps_pos)
+        ctx.eps_neg = float(eps_neg)
+        ctx.reverse_bf = bool(reverse_bf)
+        ctx.use_y_fb = bool(use_y_fb)
+        ctx.use_rot = bool(use_rot)
+        ctx.use_damp = bool(use_damp)
+        ctx.p0_dtype = p_0.dtype
+        ctx.rc_dtype = rc_next.dtype
+        ctx.wg_dtype = w_geo.dtype if has_geo else yc.dtype
+        ctx.cd_dtype = ctrl_sem.dtype if has_dyn else yc.dtype
+        return x_hat_out, scale_out, u_out
+
+    @staticmethod
+    def backward(ctx, gx_out, _gscale_out, du_out):
+        x_hat_out, scale_out, yc, ctrl_out, p0c, rcc, wgc = ctx.saved_tensors
+        B, T, G, _, Dh = x_hat_out.shape
+        R = rcc.shape[0]
+        c_dim = 14 + 4 * R
+        BT = B * T
+        chunk_t, n_chunks = _pick_bwd_chunk(BT, G)
+
+        has_gx_out = gx_out is not None
+        gx_in = torch.empty((B, T, G, 4, Dh), device=yc.device, dtype=x_hat_out.dtype)
+        gy = torch.empty_like(yc)
+        dctrl_g = torch.empty((G, BT, c_dim), device=yc.device, dtype=torch.float32)
+        dctrl_sem = torch.empty((B, T, G, c_dim), device=yc.device, dtype=ctx.cd_dtype) if ctx.has_dyn else dctrl_g
+        feat_g = torch.empty((G, BT, 16), device=yc.device, dtype=torch.float32) if ctx.has_geo else dctrl_g
+        grc_part = torch.empty((n_chunks, R, G, 4, Dh), device=yc.device, dtype=torch.float32)
+
+        _clb_s4_step_bwd_kernel[(n_chunks * G,)](
+            x_hat_out, scale_out, yc, ctrl_out,
+            p0c, rcc, wgc if ctx.has_geo else yc,
+            gx_out.contiguous() if has_gx_out else x_hat_out, du_out.contiguous(),
+            x_hat_out, scale_out, gx_in, gy,
+            dctrl_g, dctrl_sem, feat_g,
+            grc_part,
+            BT, BT * G * Dh,
+            G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=32, CHUNK_T=chunk_t,
+            INV_NDH=1.0 / (4 * Dh), INV_DH=1.0 / Dh,
+            EPS_POS=ctx.eps_pos, EPS_NEG=ctx.eps_neg, REVERSE_BF=ctx.reverse_bf,
+            HAS_GX_OUT=has_gx_out, HAS_DYN=ctx.has_dyn, HAS_GEO=ctx.has_geo,
+            USE_Y_FB=ctx.use_y_fb, USE_ROT=ctx.use_rot, USE_DAMP=ctx.use_damp,
+            WRITE_REC=False,
+            num_warps=1,
+        )
+        d_p0 = dctrl_g[:, :, :14].sum(dim=1).to(ctx.p0_dtype)
+        d_rc = grc_part.sum(dim=0).to(ctx.rc_dtype)
+        d_w_geo = torch.bmm(feat_g.transpose(1, 2), dctrl_g).to(ctx.wg_dtype) if ctx.has_geo else None
+        d_cd = dctrl_sem if ctx.has_dyn else None
+        return gx_in, None, gy, d_p0, d_rc, d_w_geo, d_cd, None, None, None, None, None
 
 
 @torch.compiler.disable
@@ -957,4 +1264,14 @@ def triton_clb_s4_step(
     return _CLBS4StepFn.apply(
         tok_in, y, p_0, rc_next, w_geo, ctrl_sem,
         box, is_anchor, eps_pos, eps_neg, reverse_bf, use_y_fb, use_rot,
+    )
+
+
+def triton_clb_s4_direct_step(
+    x_hat_in, scale_in, y, p_0, rc_next, w_geo, ctrl_sem,
+    eps_pos: float, eps_neg: float, reverse_bf: bool, use_y_fb: bool, use_rot: bool,
+):
+    return _CLBS4DirectStepFn.apply(
+        x_hat_in, scale_in, y, p_0, rc_next, w_geo, ctrl_sem,
+        eps_pos, eps_neg, reverse_bf, use_y_fb, use_rot,
     )

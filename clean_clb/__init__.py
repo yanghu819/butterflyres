@@ -38,12 +38,23 @@ try:
 except Exception:
     _speedup_patches = None
 
+from .kernels_s2 import (
+    ReversibleCLBS2Box,
+    ref_clb_s2_step,
+    triton_clb_s2_direct_step,
+    triton_clb_s2_seed,
+    triton_clb_s2_step,
+)
 from .kernels_s4 import (
     ReversibleCLBS4Box,
     can_use_clb_triton,
     carry_gamma_ref,
+    fast_rms_norm_y,
     ref_clb_s4_step,
     silu_rmsnorm,
+    triton_clb_direct_seed_generic,
+    triton_clb_s4_direct_seed,
+    triton_clb_s4_direct_step,
     triton_clb_s4_seed,
     triton_clb_s4_step,
 )
@@ -51,6 +62,9 @@ from .kernels_s8 import (
     ReversibleCLBS8Box,
     ref_clb_s8_feat26,
     ref_clb_s8_step,
+    triton_clb_s8_direct_feat26,
+    triton_clb_s8_direct_seed,
+    triton_clb_s8_direct_step,
     triton_clb_s8_feat26,
     triton_clb_s8_rev_step,
     triton_clb_s8_seed,
@@ -64,10 +78,21 @@ def _speedups_active() -> bool:
     return _speedup_patches is not None and getattr(backbone.norm, "__name__", "") == "fast_norm"
 
 
+def _opt(config, key: str, default):
+    opts = getattr(config, "options", None)
+    if isinstance(opts, dict) and key in opts:
+        return opts[key]
+    try:
+        val = config.option(key)
+        return default if val is None else val
+    except Exception:
+        return default
+
+
 def _gauss_zerosum_(param: torch.Tensor, center: float, std: float, stream_dim: int = -2) -> None:
-    eta = torch.randn_like(param) * std
+    eta = torch.randn_like(param, dtype=torch.float32) * std
     eta = eta - eta.mean(dim=stream_dim, keepdim=True)
-    param.copy_(center + eta)
+    param.copy_((center + eta).to(param.dtype))
 
 
 class CleanCLBSeedHead(nn.Module):
@@ -112,6 +137,7 @@ class CleanCLBSublayer(nn.Module):
         use_wphi: bool,
         use_y_fb: bool,
         sublayer_idx: int,
+        upcycle_init: bool = False,
     ):
         super().__init__()
         self.width = int(width)
@@ -126,11 +152,12 @@ class CleanCLBSublayer(nn.Module):
         self.use_wphi = bool(use_wphi)
         self.use_y_fb = bool(use_y_fb)
         self.reverse_bf = (int(sublayer_idx) % 2 == 1)
+        self.upcycle_init = bool(upcycle_init)
 
-        self.n_wings = 6 if self.streams == 4 else 12
+        self.n_wings = 1 if self.streams == 2 else (6 if self.streams == 4 else 12)
         self.p0_dim = self.n_wings + 2 * self.streams      # [t_0, u_0, w_0]
         self.c_dim = self.p0_dim + self.streams * self.n_roles_out
-        self.f_dim = 16 if self.streams == 4 else 26
+        self.f_dim = 7 if self.streams == 2 else (16 if self.streams == 4 else 26)
         self.phi_in_dim = self.groups * self.f_dim
 
         # 1. Static transition prior p_0 = [t_0=0, u_0=0, w_0=1+/-0.03]
@@ -167,7 +194,13 @@ class CleanCLBSublayer(nn.Module):
             return
         self.p_0.zero_()
         w0 = self.p_0[:, self.n_wings + self.streams :]
-        _gauss_zerosum_(w0, center=1.0, std=0.03, stream_dim=-1)
+        if self.upcycle_init:
+            # Exact Step-0 loss identity for pretrained Dense/MoE upcycling:
+            # w_0 = 1.0 identically (zero cross-term sum(eta_r * eta_w)) while zero-sum R_c
+            # (std=0.02) breaks stream symmetry on Backward Step 1 (avoiding dL/dt = 0 saddle).
+            w0.fill_(1.0)
+        else:
+            _gauss_zerosum_(w0, center=1.0, std=0.03, stream_dim=-1)
         _gauss_zerosum_(self.R_c_next, center=1.0 / self.streams, std=0.02, stream_dim=-2)
         if self.W_geo is not None:
             self.W_geo.zero_()
@@ -197,7 +230,7 @@ class CleanCLBSublayer(nn.Module):
         dt = y.dtype
         z = F.linear(u_bar.to(dt), self.W_u.to(dt)).reshape(-1, self.rank_h)
         if self.W_y is not None:
-            y_norm = F.rms_norm(y, (D,), eps=1e-6).to(dt)
+            y_norm = fast_rms_norm_y(y, eps=1e-6).to(dt)
             z = torch.addmm(z, y_norm.reshape(-1, D), self.W_y.to(dt).t())
         if self.W_phi is not None and phi_flat is not None:
             z = torch.addmm(z, phi_flat.to(dt).reshape(-1, self.phi_in_dim), self.W_phi.to(dt).t())
@@ -227,6 +260,9 @@ class CleanCLBModel(ReferenceLM):
         eps_req = float(config.option("eps_gamma"))
         eps_neg_req = float(config.option("eps_neg"))
         anchor_every = int(config.option("anchor_every"))
+        save_x_in = bool(_opt(config, "save_x_in", False)) or (os.environ.get("CLB_SAVE_X_IN", "0") == "1")
+        upcycle_init = bool(_opt(config, "upcycle_init", False)) or (os.environ.get("CLB_UPCYCLE_INIT", "0") == "1")
+        block_stride = int(_opt(config, "block_stride", int(os.environ.get("CLB_BLOCK_STRIDE", "1"))))
 
         L = float(max(1, config.n_layer))
         # Depth-cap ONLY positive carry eps_pos to prevent multi-layer exponential norm runaway;
@@ -240,7 +276,10 @@ class CleanCLBModel(ReferenceLM):
         self.use_y_fb = use_y_fb
         self.use_rot = use_rot
         self.anchor_every = max(1, anchor_every)
-        self.n_sub = 2 * config.n_layer
+        self.save_x_in = save_x_in
+        self.upcycle_init = upcycle_init
+        self.block_stride = block_stride
+        self.n_sub = config.n_layer if block_stride == 2 else (2 * config.n_layer)
 
         seed_head = CleanCLBSeedHead(
             width=config.width, groups=groups, streams=streams,
@@ -248,14 +287,17 @@ class CleanCLBModel(ReferenceLM):
         )
         sublayers = []
         for s in range(self.n_sub):
-            next_is_attn = (s % 2 == 1) and (s + 1 < self.n_sub)
+            if block_stride == 2:
+                next_is_attn = (s + 1 < self.n_sub)
+            else:
+                next_is_attn = (s % 2 == 1) and (s + 1 < self.n_sub)
             n_roles_out = attn_roles if next_is_attn else 1
             sublayers.append(
                 CleanCLBSublayer(
                     width=config.width, groups=groups, streams=streams,
                     n_roles_out=n_roles_out, read_mode=read_mode, rank_h=rank_h,
                     ctrl_act=ctrl_act, use_geo=use_geo, use_wphi=use_wphi,
-                    use_y_fb=use_y_fb, sublayer_idx=s,
+                    use_y_fb=use_y_fb, sublayer_idx=s, upcycle_init=upcycle_init,
                 )
             )
         self.residual_maps = nn.ModuleList([seed_head, *sublayers])
@@ -383,6 +425,20 @@ class CleanCLBModel(ReferenceLM):
             return u_tensor[0].reshape(B, T, D)
         return u_tensor.reshape(n_roles, B, T, D)
 
+    def _run_branch(self, u_cur, idx, s: int):
+        if self.block_stride == 2:
+            # Block-level strided Clean-CLB (1 residual op per Transformer block -> 50% fewer kernel ops):
+            # Attention uses standard additive residual mid-block; Clean-CLB wraps y_block = y_attn + y_mlp.
+            y_attn, u_bar = self._attention_branch_with_ubar(u_cur, idx, s)
+            u_base = u_cur.mean(dim=0) if self.attn_roles > 1 else u_cur
+            h_mid = u_base + y_attn
+            y_mlp = self.transformer.h[s].mlp(backbone.norm(h_mid))
+            return y_attn + y_mlp, u_bar
+        if s % 2 == 0:
+            return self._attention_branch_with_ubar(u_cur, idx, s // 2)
+        u_bar = backbone.norm(u_cur)
+        return self.transformer.h[s // 2].mlp(u_bar), u_bar
+
     def _ordinary_hidden(self, idx):
         x0 = self._embed_reference(idx)
         B, T, D = x0.shape
@@ -392,18 +448,72 @@ class CleanCLBModel(ReferenceLM):
         n_sub = len(sublayers)
         capture = self._diag_armed and self.training and torch.is_grad_enabled() and x0.is_cuda
 
-        # ---- Fast Path A: S=4 1-Warp Fused Reversible Triton Kernel (G=24, Dh=64) ----
+        # ---- Fast Path 0: S=2 1-Warp Fused Triton Engine (4x less state HBM than S=8) ----
+        if S == 2 and can_use_clb_triton(x0, Dh, S):
+            if self.save_x_in:
+                xh, sc, u_cur_t = triton_clb_direct_seed_generic(x0, seed_head.rc_full(), G, 2)
+                u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
+                for s in range(n_sub):
+                    rm: CleanCLBSublayer = sublayers[s]
+                    y, u_bar = self._run_branch(u_cur, idx, s)
+                    ctrl_sem = rm.build_ctrl_sem(u_bar, y)
+                    xh, sc, u_next_t = triton_clb_s2_direct_step(
+                        xh, sc, y.view(B, T, G, Dh),
+                        rm.p_0, rm.rc_full(), rm.W_geo, ctrl_sem,
+                        self.eps_pos, self.eps_neg, self.use_y_fb, self.use_rot,
+                    )
+                    if capture and s in self._probe_subs:
+                        self._record_probe_tensor(rm, xh.float() * sc.unsqueeze(-1).unsqueeze(-1))
+                    u_cur = self._unpack_u(u_next_t, rm.n_roles_out, B, T, D)
+                    self._record("residual_map", sublayer=s, streams=S, tokens=idx.numel())
+                return u_cur, None
+            box = ReversibleCLBS2Box()
+            u_cur_t, tok = triton_clb_s2_seed(x0, seed_head.rc_full(), G, box)
+            u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
+            for s in range(n_sub):
+                rm: CleanCLBSublayer = sublayers[s]
+                y, u_bar = self._run_branch(u_cur, idx, s)
+                ctrl_sem = rm.build_ctrl_sem(u_bar, y)
+                is_anchor = (s == n_sub - 1) or ((s + 1) % self.anchor_every == 0)
+                u_next_t, tok = triton_clb_s2_step(
+                    tok, y.view(B, T, G, Dh),
+                    rm.p_0, rm.rc_full(), rm.W_geo, ctrl_sem,
+                    box, is_anchor, self.eps_pos, self.eps_neg, self.use_y_fb, self.use_rot,
+                )
+                if capture and s in self._probe_subs:
+                    self._record_probe_tensor(rm, box.x_hat.float() * box.scale.unsqueeze(-1).unsqueeze(-1))
+                u_cur = self._unpack_u(u_next_t, rm.n_roles_out, B, T, D)
+                self._record("residual_map", sublayer=s, streams=S, tokens=idx.numel())
+            if not torch.is_grad_enabled():
+                box.clear()
+            return u_cur, None
+
+        # ---- Fast Path A: S=4 1-Warp Fused Triton Engine (Reversible OR Stateless Direct) ----
         if S == 4 and can_use_clb_triton(x0, Dh, S):
+            if self.save_x_in:
+                xh, sc, u_cur_t = triton_clb_s4_direct_seed(x0, seed_head.rc_full(), G)
+                u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
+                for s in range(n_sub):
+                    rm: CleanCLBSublayer = sublayers[s]
+                    y, u_bar = self._run_branch(u_cur, idx, s)
+                    ctrl_sem = rm.build_ctrl_sem(u_bar, y)
+                    xh, sc, u_next_t = triton_clb_s4_direct_step(
+                        xh, sc, y.view(B, T, G, Dh),
+                        rm.p_0, rm.rc_full(), rm.W_geo, ctrl_sem,
+                        self.eps_pos, self.eps_neg,
+                        rm.reverse_bf, self.use_y_fb, self.use_rot,
+                    )
+                    if capture and s in self._probe_subs:
+                        self._record_probe_tensor(rm, xh.float() * sc.unsqueeze(-1).unsqueeze(-1))
+                    u_cur = self._unpack_u(u_next_t, rm.n_roles_out, B, T, D)
+                    self._record("residual_map", sublayer=s, streams=S, tokens=idx.numel())
+                return u_cur, None
             box = ReversibleCLBS4Box()
             u_cur_t, tok = triton_clb_s4_seed(x0, seed_head.rc_full(), G, box)
             u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
             for s in range(n_sub):
                 rm: CleanCLBSublayer = sublayers[s]
-                if s % 2 == 0:
-                    y, u_bar = self._attention_branch_with_ubar(u_cur, idx, s // 2)
-                else:
-                    u_bar = backbone.norm(u_cur)
-                    y = self.transformer.h[s // 2].mlp(u_bar)
+                y, u_bar = self._run_branch(u_cur, idx, s)
                 ctrl_sem = rm.build_ctrl_sem(u_bar, y)
                 is_anchor = (s == n_sub - 1) or ((s + 1) % self.anchor_every == 0)
                 u_next_t, tok = triton_clb_s4_step(
@@ -420,18 +530,41 @@ class CleanCLBModel(ReferenceLM):
                 box.clear()
             return u_cur, None
 
-        # ---- Fast Path B: S=8 1-Warp 2-Kernel Reversible Triton Engine (G=24, Dh=64) ----
+        # ---- Fast Path B: S=8 1-Warp Triton Engine (Reversible OR Stateless Direct for GB300/MoE) ----
         if S == 8 and can_use_clb_triton(x0, Dh, S):
+            if self.save_x_in:
+                xh, sc, u_cur_t = triton_clb_s8_direct_seed(x0, seed_head.rc_full(), G)
+                u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
+                for s in range(n_sub):
+                    rm: CleanCLBSublayer = sublayers[s]
+                    y, u_bar = self._run_branch(u_cur, idx, s)
+                    yg = y.view(B, T, G, Dh)
+                    need_geo = rm.W_geo is not None
+                    need_flat = rm.W_phi is not None
+                    if need_geo or need_flat:
+                        f26_g, phi_flat = triton_clb_s8_direct_feat26(
+                            xh, sc, yg, self.use_y_fb, need_geo, need_flat,
+                        )
+                        ctrl_geo_g = torch.bmm(f26_g, rm.W_geo.to(y.dtype)) if need_geo else None
+                    else:
+                        phi_flat = None
+                        ctrl_geo_g = None
+                    ctrl_sem = rm.build_ctrl_sem(u_bar, y, phi_flat)
+                    xh, sc, u_next_t = triton_clb_s8_direct_step(
+                        xh, sc, yg, rm.p_0, rm.rc_full(), ctrl_sem, ctrl_geo_g,
+                        self.eps_pos, self.eps_neg, rm.reverse_bf, self.use_rot,
+                    )
+                    if capture and s in self._probe_subs:
+                        self._record_probe_tensor(rm, xh.float() * sc.unsqueeze(-1).unsqueeze(-1))
+                    u_cur = self._unpack_u(u_next_t, rm.n_roles_out, B, T, D)
+                    self._record("residual_map", sublayer=s, streams=S, tokens=idx.numel())
+                return u_cur, None
             box = ReversibleCLBS8Box()
             u_cur_t, tok = triton_clb_s8_seed(x0, seed_head.rc_full(), G, box)
             u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
             for s in range(n_sub):
                 rm: CleanCLBSublayer = sublayers[s]
-                if s % 2 == 0:
-                    y, u_bar = self._attention_branch_with_ubar(u_cur, idx, s // 2)
-                else:
-                    u_bar = backbone.norm(u_cur)
-                    y = self.transformer.h[s // 2].mlp(u_bar)
+                y, u_bar = self._run_branch(u_cur, idx, s)
                 yg = y.view(B, T, G, Dh)
                 need_geo = rm.W_geo is not None
                 need_flat = rm.W_phi is not None
@@ -475,14 +608,27 @@ class CleanCLBModel(ReferenceLM):
 
         for s in range(n_sub):
             rm = sublayers[s]
-            if s % 2 == 0:
-                y, u_bar = self._attention_branch_with_ubar(u_cur, idx, s // 2)
-            else:
-                u_bar = backbone.norm(u_cur)
-                y = self.transformer.h[s // 2].mlp(u_bar)
+            y, u_bar = self._run_branch(u_cur, idx, s)
             yg = y.view(B, T, G, Dh)
 
-            if S == 4:
+            if S == 2:
+                ctrl_sem = rm.build_ctrl_sem(u_bar, y)
+                if use_ckpt:
+                    def _step2(X_i, y_i, cs_i, _rm=rm):
+                        return ref_clb_s2_step(
+                            X_i, y_i, _rm.p_0, _rm.R_c_next, _rm.W_geo, cs_i,
+                            self.eps_pos, self.eps_neg, self.use_y_fb, self.use_rot,
+                        )
+                    if ctrl_sem is not None:
+                        X, u_next_t = grad_checkpoint(_step2, X, yg, ctrl_sem, use_reentrant=False)
+                    else:
+                        X, u_next_t = grad_checkpoint(lambda a, b: _step2(a, b, None), X, yg, use_reentrant=False)
+                else:
+                    X, u_next_t = ref_clb_s2_step(
+                        X, yg, rm.p_0, rm.R_c_next, rm.W_geo, ctrl_sem,
+                        self.eps_pos, self.eps_neg, self.use_y_fb, self.use_rot,
+                    )
+            elif S == 4:
                 ctrl_sem = rm.build_ctrl_sem(u_bar, y)
                 if use_ckpt:
                     def _step4(X_i, y_i, cs_i, _rm=rm):
@@ -536,16 +682,18 @@ def init(model):
 
 def check(config):
     streams = int(config.option("streams"))
-    if streams not in (4, 8):
-        raise ValueError("clean_clb requires streams in {4, 8}")
+    if streams not in (2, 4, 8):
+        raise ValueError("clean_clb requires streams in {2, 4, 8}")
     if int(config.option("attn_roles")) not in (1, 3):
         raise ValueError("clean_clb requires attn_roles in {1, 3}")
     if str(config.option("read_mode")) not in ("channel", "scalar"):
         raise ValueError("clean_clb requires read_mode in {'channel', 'scalar'}")
     if str(config.option("ctrl_act")) not in ("silu_rmsnorm", "linear"):
         raise ValueError("clean_clb requires ctrl_act in {'silu_rmsnorm', 'linear'}")
-    if bool(config.option("use_wphi")) and streams == 4:
+    if bool(config.option("use_wphi")) and streams != 8:
         raise ValueError("use_wphi is supported on streams=8")
+    if int(_opt(config, "block_stride", 1)) not in (1, 2):
+        raise ValueError("clean_clb requires block_stride in {1, 2}")
     if config.width % int(config.option("groups")) != 0:
         raise ValueError("groups must divide width")
     if float(config.option("eps_gamma")) < 0.0 or float(config.option("eps_gamma")) >= 0.50:
