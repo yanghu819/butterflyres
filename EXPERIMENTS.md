@@ -215,7 +215,7 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 
 ### 7.3 Official 49.152B `--formal` Run (`clean_clb`, COMPLETED & AUDITED: `ok: true`, `#1` Overall BPB)
 
-- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `1.354B` params, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `103/103` CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, `0` core NextTransformer edits.
+- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `1.354B` params, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `171/171` upstream CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, `0` core NextTransformer edits. Upstream PR: [`Interactive-Active-AI/NextTransformer#137`](https://github.com/Interactive-Active-AI/NextTransformer/pull/137).
 - **Official Cumulative Read-Only Audit** ([`results/clean_clb_49b_formal/audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json) & [`clean_clb.json`](results/clean_clb_49b_formal/clean_clb.json)): **`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`**, single uninterrupted segment (`46,875` updates, `49,152,000,000` input tokens), `189` periodic vals, `6` full-prompt CORE-22 evaluations (`truncation: "none"`).
 - **1T-Scale Stability & Efficiency**: Steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.41 GB` VRAM** (`-7.0 GB` vs `v1`), **`grad_norm_max_after_500 = 0.4961`** (`@step 720`, **`28×` quieter** than `v1`'s `13.76`, zero spikes across `49.152B` tokens!).
 - **Final Checkpoint & Full Logs**: ModelScope `torushy/butterflyres` under `runs/clean_clb_formal_49b/` (final `checkpoint_00046875` + 213 files committed at **`2abb8815`**, `model.pt` SHA-256 `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386`; milestone checkpoints at `8k: 7629aa55`, `16k: f1adc34e`, `24k: b829757a`, `32k: ddc1296b`, `40k: f90173f9`).
@@ -258,3 +258,31 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 | `Clean-CLB S=4, 1-Role` (`1×` router LR, 50w) | **`0.916480`** (`-0.000008`) | `0.887821` | `0.869486` | **`-0.009973`** | `0.408` |
 | **`Clean-CLB S=4, 1-Role` (`3×` router LR, 50w)** | **`0.916480`** (`-0.000008`) | **`0.887217`** | **`0.868285`** | **`-0.011174`** | **`0.379`** |
 | `Clean-CLB S=8, 1-Role` (`3×` router LR, 50w) | **`0.916480`** (`-0.000008`) | `0.888173` | `0.867496` | **`-0.011963`** | `1.033` |
+
+#### D. 8×H200 FSDP2 `d1024` 4.7B MoE Throughput Ladder (`seq=4096, micro=2, accum=8`, `524,288 tok/step`)
+
+Matched exactly to the `NextTransformer` `d1024-240tpp` MoE FSDP2 layout (`11L, 256 Experts top-4 + shared expert, BF16, grouped GEMM`):
+
+| `d1024` MoE Variant (`8×H200` FSDP2, `seq=4096, B=2, accum=8`) | `s/step` | Delta vs Base | Overhead % | Peak VRAM | Throughput |
+|---|---:|---:|---:|---:|---:|
+| `baseline` | `1.588 s` | `+0.0 ms` | `0.00%` | `34.37 GiB` | `330,212 tok/s` |
+| **`clb_s2_1role_direct`** (`S=2, 1-Role`, 1-kernel) | **`1.727 s`** | **`+138.8 ms`** | **`+8.74%`** | `40.13 GiB` | **`303,663 tok/s`** |
+| **`clb_s4_stride2_direct`** (`S=4, 1-Role, stride=2`) | **`1.770 s`** | **`+182.3 ms`** | **`+11.48%`** | `41.89 GiB` | **`296,203 tok/s`** |
+| **`clb_s4_1role_direct`** (`S=4, 1-Role`, 1-kernel) | **`1.791 s`** | **`+203.2 ms`** | **`+12.80%`** | `40.88 GiB` | **`292,749 tok/s`** |
+| `clb_s8_1role_direct` (`S=8, 1-Role`) | `1.822 s` | `+234.4 ms` | `+14.76%` | `40.85 GiB` | `287,735 tok/s` |
+| `clb_s4_3role_moe_direct` (`S=4`, 3-Role MoE) | `1.904 s` | `+316.2 ms` | `+19.92%` | `41.44 GiB` | `275,367 tok/s` |
+| `clb_s8_3role_direct` (`S=8`, 3-Role QKV) | `1.942 s` | `+354.4 ms` | `+22.32%` | `43.59 GiB` | `269,952 tok/s` |
+
+#### E. L2-Flushed H200 Kernel Micro-Benchmark (`benchmarks/bench_clean_clb_gb300.py --flush-l2`)
+
+| Variant (`ms/step`, L2-flushed `80 MB` per iter, `NVIDIA H200`, `PyTorch 2.9.1`, `Triton 3.5.1`) | `d1024` MoE (`176` sub/step) | `8B` FP8 Dense (`64` sub/step) |
+|---|---:|---:|
+| `S=8, 3-Role, W_phi=T, Reversible (CHUNK_T=32)` | `344.11 ms` | `227.86 ms` |
+| `S=8, 3-Role, W_phi=T, Direct (save_x_in)` | `269.98 ms` | `176.49 ms` |
+| `S=8, 1-Role, W_phi=T, Direct (save_x_in)` | `233.18 ms` | `149.71 ms` |
+| `S=4, 1-Role, 1-Kernel Reversible (CHUNK_T=32)` | `245.98 ms` | `147.32 ms` |
+| **`S=4, 1-Role, 1-Kernel Direct (save_x_in)`** | **`198.87 ms`** | **`116.31 ms`** |
+| **`S=2, 1-Role, 1-Kernel Direct (save_x_in)`** | **`151.54 ms`** | **`68.94 ms`** |
+| **`S=4, 1-Role, Block-Strided (stride=2) Direct`** | **`99.42 ms`** | **`57.93 ms`** |
+
+*(Tier-2 `ButterflyO` eager-mode finding: without `torch.compile`, vectorized `act_mode` adds `+30.11 ms` on `8B` / `+121.29 ms` on `d1024` MoE vs `wt_mode` `+35.61 ms / +133.84 ms`, because eager PyTorch launches 3 separate `cat`/gather copies per call; `torch.compile` or caching `wt_mode` once per optimizer step across `accum=8` microbatches is recommended for `<= 1%` Tier-2 overhead.)*

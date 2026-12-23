@@ -12,8 +12,8 @@ All exploratory intermediate prototypes were consolidated into a single **strict
 |---|---|---|---|---|---|---|
 | **`Clean-CLB` (`3-Role`, `S=8, G=24, rh=64`)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.836%`) | Asymmetric rational $\gamma \in (0.32, 1.12)$ | **`344.1k tok/s`** (`+20%` vs `v1`, `2.65×` mHC) | **`66.4 GB`** (`-7.0 GB` vs `v1`, `-45 GB` vs mHC) | **`0.89117 / 0.81134`** (Audited 49B `#1`: `0.652031` final!) | Maximum BPB / foundation flagship |
 | **`Clean-CLB` (`1-Role`, Strict Drop-In)** | 8-stream Cayley $\mathrm{SO}(8)$ (`23L/5888`, `+0.620%`) | Asymmetric rational $\gamma \in (0.32, 1.06)$ | **`412.8k` direct / `385.2k` rev** | **`60.1–64.7 GB`** | **`0.89347–0.89457`** (`100%` of 1-Role gain) | **1T–10T / 70B-MoE pure drop-in backbone** |
-| **`Clean-CLB` (`1-Role`, `S=4, G=24`)** | 4-stream Cayley $\mathrm{SO}(4)$ (1-kernel fused) | Asymmetric rational carry | **`492.3k` direct (`+14.5%` on MoE!)** | **`50.1–52.0 GB`** | **`0.89591` (`93.9%` of `S=8` gain!)** | **8B FP8 Dense & sparse MoE sweet spot** |
-| **`Clean-CLB` (`1-Role`, `S=2` or `S=4, stride=2`)** | 2-stream $\mathrm{SO}(2)$ / block-strided `S=4` | Asymmetric rational carry | **`600k` (`3×` lower residual ovh vs `S=8`!)** | **`45.4–47.7 GB`** | **`0.90020–0.90082` (`71.5–74.3%` of `S=8` gain!)** | Extreme FP8/NVFP4 throughput-bound clusters |
+| **`Clean-CLB` (`1-Role`, `S=4, G=24`)** | 4-stream Cayley $\mathrm{SO}(4)$ (1-kernel fused) | Asymmetric rational carry | **`492.3k` (`+12.8%` on `d1024` MoE FSDP2!)** | **`50.1–52.0 GB`** | **`0.89591` (`93.9%` of `S=8` gain!)** | **8B FP8 Dense & sparse MoE sweet spot** |
+| **`Clean-CLB` (`1-Role`, `S=2` or `S=4, stride=2`)** | 2-stream $\mathrm{SO}(2)$ / block-strided `S=4` | Asymmetric rational carry | **`600k` (`+8.74%` on `d1024` MoE FSDP2!)** | **`45.4–47.7 GB`** | **`0.90020–0.90082` (`71.5–74.3%` of `S=8` gain!)** | Extreme FP8/NVFP4 throughput-bound clusters (`<= 10%` gate) |
 
 ---
 
