@@ -106,6 +106,11 @@ butterflyres/
 │   ├── kernels_s8.py                 # Single-warp Cayley SO(8) Triton kernels + CHUNK_T hoisting + custom_op (fullgraph=True)
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank_h=64, eps=(0.12, 0.68), anchor=2)
 │   └── config.json                   # Calibrated official v2_grid formal config (+0.8355% FLOPs, unknown={})
+├── moe_plugin/                       # Official NextTransformer MoE track plugin (zero moe/optim.py edits, +0.915% FLOPs)
+│   ├── clean_clb/                    # Drop-in moe/methods/clean_clb/ (v6 pure-rational 65k-bounded SO(4), 0.790x baseline)
+│   ├── throughput_d768_clean_clb_v6.json # Official 8xH200 moe.throughput record (faster than iHC & +19.8% vs #1 MoRE)
+│   ├── verify_cuda_parity.py         # 16/16 Triton primitive + 2L full-MoE CUDA parity & Step-0 identity gate
+│   └── README.md                     # Drop-in installation, calibration & reproduction guide
 ├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin + standalone Tier-2 modules
 │   ├── __init__.py                   # ButterflySublayer, ButterflyReadout, ButterflyResModel (232 lines)
 │   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
