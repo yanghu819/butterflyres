@@ -263,7 +263,28 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 | **`Clean-CLB (S=2, 1-Role, stride=1)`** | **`1.302 s` (`+10.6%`)** | **`+9.98%`** | `1.42070` | `1.11883` | `1.02188` | **`0.96622`** | **`-0.00228`** |
 | **`Clean-CLB (S=4, 3-Role MoE, stride=1)`** | `1.470 s` (`+24.9%`) | `+21.40%` | `1.42587` | `1.11818` | `1.02006` | **`0.96506`** | **`-0.00344`** |
 
-*(Key MoE findings: (1) At `stride=1`, `S=8` regresses (`+0.00052`) from early router perturbation, whereas `block_stride=2` flips `S=8` to the strongest variant (`-0.00198` on matched 128-row val) with clean monotonic scaling `S=2 → 4 → 8` (`-0.00058 → -0.00136 → -0.00198`) and `+8.35%` FSDP2 overhead; (2) An earlier unaligned-init `S=4 stride=2` run on 64-row val hit `0.95983`, showing noticeable early MoE seed variance at 1k steps — 3,000-step (`1.57B` tok) matched-init head-to-head runs are underway. Critical `MuonH` note: zero-initialized `W_2 / W_geo` MUST be routed to `adam`—e.g. via `.router.` namespace—because `MuonH` preserves initial Frobenius norm `|W| = 0`.)*
+**3. Long-Horizon `MuonH` Crossover Diagnosis & 4-Run Cure (`1,500–3,000` steps, bit-exact init `10.4240`, `val_rows=128`, `v2.1` kernels — Batch 2E & 2J):**
+
+| `d1024` 4.7B MoE (`8×H200` FSDP2 + `MuonH`, `val_rows=128`) | `val@500` ↓ | `val@1000` ↓ | **`val@1500` ↓** | **Δ vs Base `@1500`** | `val@3000` ↓ | `B=4` `s/step` (Ovh) | `L5 erank` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `MoE Baseline` (`Batch 2E`) | `1.121756` | `0.960332` | `0.896777` | `—` | `0.826640` | `1.175 s` (`0.0%`) | `1.00` |
+| *Unfixed `S=4 stride=2` (`clb_lr = 1.0× adam_lr = 0.231× muonh`)* | `1.109788` | `0.958988` | `0.896939` | `+0.000162` *(crossover ✗)* | `0.827178` | `1.304 s` (`+11.0%`) | — |
+| `Exp 1` (`+ clb_lr = 0.125× adam_lr`, `wd=0.01`) | `1.112811` | `0.958717` | `0.895416` | **`-0.001361` ✓** | — | **`1.285 s` (`+9.4%`)** | `3.748` |
+| `Exp 2` (`+ scale_locked=True` `sum=1` read, bounded `w_0`, clean `u_bar`) | `1.111300` | `0.957547` | **`0.894751`** | **`-0.002026` ✓✓** | — | `1.308 s` (`+11.4%`) | `3.688` |
+| `Exp 3` (`+ depth-scaled erasure eps=(0.03, 0.16)`) | `1.111143` | `0.957422` | `0.894812` | `-0.001965` ✓✓ | — | `1.307 s` (`+11.3%`) | `3.697` |
+| **`Exp 4` (Cured `S=4, 1-Role, stride=1`, `eps=(0.03, 0.24)`)** | **`1.107234`** | **`0.953782`** | **`0.891655`** | **`-0.005122` ✓✓✓** | *running 3k* | **`1.326 s` (`+12.9%`)** | **`3.863 / 4.0`** |
+
+*(Root-cause finding for `MuonH` MoE backbones: at `clb_lr = 1.0× track.adam_lr`, the Clean-CLB/backbone LR ratio is `0.231`—`7.7×` hotter than NextTransformer Dense's `0.030`—reproducing the exact `HC` Step-1500 crossover seen on official `d1024-240tpp`. Matching the `0.030` ratio (`clb_lr = 0.125× adam_lr`, `wd=0.01`), adding `scale_locked=True` (`sum=1` readout, bounded `w_0 ∈ (0.5, 1.5)`, clean `u_bar = RMSNorm(u)`), and using `stride=1` (`2.5×` the gain of `stride=2` for only `+18 ms`) flips `@1500` from `+0.00016` to **`-0.005122 BPB`** with `erank = 3.863/4.0` and `routing_imbalance = 1.34`.)*
+
+**4. Native `d1024` 4.7B MoE Pretrained Upcycling (`upcycle_init=True`, from `MoE Base@500`, `+500` steps, `val_rows=128`, `v2.1` kernels — Batch 2I):**
+
+| `d1024` 4.7B MoE Upcycling (`3×` router LR, `50`-step warmup) | Step-0 `val_bpb` (`Δ vs Base`) | `@+250` ↓ | **`@+500` ↓** | **Δ vs Continued Base** | `s/step` (Ovh) | `max_gn` |
+|---|---:|---:|---:|---:|---:|---:|
+| `Continued MoE Baseline` | `1.121686` (`—`) | `1.019395` | `0.961674` | `—` | `1.175 s` (`0.0%`) | `0.485` |
+| **`Upcycled Clean-CLB S=4, 1-Role, stride=2` (`v2.1`)** | **`1.121680`** (`-0.000006`) | **`1.013268`** | **`0.954034`** | **`-0.007640`** | **`1.291 s` (`+9.87%`)** | **`0.495`** |
+| **`Upcycled Clean-CLB S=8, 1-Role, stride=2` (`v2.1`)** | **`1.121682`** (`-0.000004`) | `1.013378` | **`0.954185`** | **`-0.007489`** | **`1.282 s` (`+9.11%`)** | **`0.505`** |
+
+*(Key MoE findings: (1) Zero-initialized `W_2 / W_geo` MUST be routed to `adam`—e.g. via `.router.` namespace or `split_clean_clb_param_groups()`—because `MuonH` freezes `|W|=0`; (2) From-scratch `MuonH` MoE requires `clb_lr_mult = 0.125` + `scale_locked=True` (`-0.00512 BPB @1500` at `stride=1`); (3) Pretrained MoE upcycling (`upcycle_init=True`) preserves exact Step-0 loss (`-0.000006`) and gains `-0.00764 BPB` in `+500` steps at `+9.1–9.9%` overhead.)*
 
 #### C. Pretrained Pre-Norm Dense → `Clean-CLB` Upcycling (`upcycle_init=True`, `from Dense@500`, `+300` steps)
 
@@ -288,16 +309,27 @@ Matched exactly to the `NextTransformer` `d1024-240tpp` MoE FSDP2 layout (`11L, 
 | `clb_s4_3role_moe_direct` (`S=4`, 3-Role MoE) | `1.904 s` | `+316.2 ms` | `+19.92%` | `41.44 GiB` | `275,367 tok/s` |
 | `clb_s8_3role_direct` (`S=8`, 3-Role QKV) | `1.942 s` | `+354.4 ms` | `+22.32%` | `43.59 GiB` | `269,952 tok/s` |
 
-#### E. L2-Flushed H200 Kernel Micro-Benchmark (`benchmarks/bench_clean_clb_gb300.py --flush-l2`)
+#### E. `v2.1` Register-Hoisted + `torch.compile(fullgraph=True)` H200 Benchmarks (`benchmarks/bench_clean_clb_gb300.py --flush-l2`)
 
-| Variant (`ms/step`, L2-flushed `80 MB` per iter, `NVIDIA H200`, `PyTorch 2.9.1`, `Triton 3.5.1`) | `d1024` MoE (`176` sub/step) | `8B` FP8 Dense (`64` sub/step) |
+**1. L2-Flushed Kernel Micro-Benchmark (`v1 d482279` → `v2.1` register-hoisted `CHUNK_T` + `fast_inv_rms_y`, `NVIDIA H200`, `PyTorch 2.9.1`, `Triton 3.5.1`):**
+
+| Variant (`ms/step`, L2-flushed `256 MB` per iter) | `d1024` MoE (`176` sub) `v1 → v2.1` | `8B` Dense (`64` sub) `v1 → v2.1` |
 |---|---:|---:|
-| `S=8, 3-Role, W_phi=T, Reversible (CHUNK_T=32)` | `344.11 ms` | `227.86 ms` |
-| `S=8, 3-Role, W_phi=T, Direct (save_x_in)` | `269.98 ms` | `176.49 ms` |
-| `S=8, 1-Role, W_phi=T, Direct (save_x_in)` | `233.18 ms` | `149.71 ms` |
-| `S=4, 1-Role, 1-Kernel Reversible (CHUNK_T=32)` | `245.98 ms` | `147.32 ms` |
-| **`S=4, 1-Role, 1-Kernel Direct (save_x_in)`** | **`198.87 ms`** | **`116.31 ms`** |
-| **`S=2, 1-Role, 1-Kernel Direct (save_x_in)`** | **`151.54 ms`** | **`68.94 ms`** |
-| **`S=4, 1-Role, Block-Strided (stride=2) Direct`** | **`99.42 ms`** | **`57.93 ms`** |
+| `S=8, 3-Role, W_phi=T, Reversible (CHUNK_T=32)` | `344.11 → 294.47 ms` (**`-14.4%`**) | `227.86 → 192.80 ms` (**`-15.4%`**) |
+| **`S=4, 1-Role, 1-Kernel Reversible (CHUNK_T=32)`** | `245.98 →` **`167.37 ms`** (**`-32.0%`**) | `147.32 →` **`109.04 ms`** (**`-26.0%`**) |
+| **`S=4, 1-Role, 1-Kernel Direct (save_x_in)`** | `198.87 → 200.11 ms` *(4.6 GiB less FSDP2 VRAM)* | `116.31 →` **`106.89 ms`** (**`-8.1%`**) |
+| `S=4, 1-Role, Block-Strided (stride=2) Direct` | `99.42 →` **`96.71 ms`** | `57.93 →` **`53.46 ms`** (**`-7.7%`**) |
+| **`S=2, 1-Role, Block-Strided (stride=2) Direct`** | **`95.73 ms`** | **`35.89 ms`** |
 
-*(Tier-2 `ButterflyO` eager-mode finding: without `torch.compile`, vectorized `act_mode` adds `+30.11 ms` on `8B` / `+121.29 ms` on `d1024` MoE vs `wt_mode` `+35.61 ms / +133.84 ms`, because eager PyTorch launches 3 separate `cat`/gather copies per call; `torch.compile` or caching `wt_mode` once per optimizer step across `accum=8` microbatches is recommended for `<= 1%` Tier-2 overhead.)*
+**2. Interleaved `torch.compile(fullgraph=True)` 8B-Width 32L Proxy (`B=1, T=4096, D=4096, FFN=11008`, `6` interleaved rounds × `5` steps, `NVIDIA H200` BF16):**
+
+| Configuration (`clean_clb/wrappers.py`, `torch.library.custom_op`) | `ms / 32L` | Overhead vs Compiled Baseline | Graph Breaks |
+|---|---:|---:|---:|
+| `Additive Baseline (compiled fullgraph)` | `278.12 ms` | `0.00%` | `0` |
+| `S=2, 1-Role, stride=2, Reversible` *(graph-break control)* | `307.90 ms` | `+10.70%` | `32` |
+| **`S=2, 1-Role, stride=2, Direct custom_op`** | **`301.20 ms`** | **`+8.30%`** | **`0` (`fullgraph=True`)** |
+| `S=4, 1-Role, stride=2, Direct custom_op` (`rh=128`) | `323.14 ms` | `+16.19%` | **`0` (`fullgraph=True`)** |
+| `S=4, 1-Role, stride=2, Direct custom_op` (`rh=0`, pure `W_geo`) | `313.86 ms` | `+12.85%` | **`0` (`fullgraph=True`)** |
+| `S=8, 1-Role, stride=2, Direct custom_op` (`no-Wphi`) | `345.72 ms` | `+24.30%` | **`0` (`fullgraph=True`)** |
+
+*(40/40 CUDA parity checks + `test_gb300_suite.py` `fullgraph=True` FWD/BWD grad parity + `NextTransformer` `audit_graph` `unknown={}` all 100% PASSED. On 8×H200 FSDP2 `d1024` MoE `B=2`, `v2.1` cuts `S=4 1-Role Direct` VRAM by `-4.6 GiB` (`40.88 → 36.28 GiB`) and hits `1.698 s (+9.32%)` for `S=2 1-Role Direct` and `1.715 s (+10.38%)` for `S=8 stride=2`.)*

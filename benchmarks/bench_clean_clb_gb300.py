@@ -138,7 +138,9 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
         ("2e. S=4, 1-Role, 1-Kernel Reversible  (CHUNK_T=32)", 4, 1, False, False, 1.0),
         ("2f. S=4, 1-Role, 1-Kernel Direct FP16 (save_x_in)",  4, 1, False, True,  1.0),
         ("2g. S=2, 1-Role, 1-Kernel Direct FP16 (save_x_in)",  2, 1, False, True,  1.0),
-        ("2h. Block-Strided (stride=2) S=4 1-Role Direct",     4, 1, False, True,  0.5),
+        ("2h. Block-Strided (stride=2) S=8 1-Role no-Wphi",    8, 1, False, True,  0.5),
+        ("2i. Block-Strided (stride=2) S=4 1-Role Direct",     4, 1, False, True,  0.5),
+        ("2j. Block-Strided (stride=2) S=2 1-Role Direct",     2, 1, False, True,  0.5),
     ]:
         p0_d = 5 if S_mode == 2 else (14 if S_mode == 4 else 28)
         f_d = 7 if S_mode == 2 else (16 if S_mode == 4 else 26)
@@ -164,11 +166,10 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
                     ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     f26, pf, tok_m = ks8.triton_clb_s8_feat26(tok, yg, box, True, True, use_wphi)
                     cg = torch.bmm(f26, wg_i)
-                    z = F.linear(ub, W_u).reshape(-1, rank_h)
-                    z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
+                    z = F.linear(ub, W_u) + F.linear(y, W_y) * ks4.fast_inv_rms_y(y, 1e-6).to(dt)
                     if use_wphi:
-                        z = torch.addmm(z, pf, W_phi.t())
-                    cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
+                        z = z + F.linear(pf.view(B, T, -1), W_phi)
+                    cs = F.linear(ks4.silu_rmsnorm(z, 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
                     u, tok = ks8.triton_clb_s8_rev_step(tok_m, yg, p_i, rc_i, cs, cg, box, anc, 0.12, 0.68, i_s == 1, True)
                 (u.sum() + tok * 0).backward()
             elif S_mode == 8 and save_x_in:
@@ -177,11 +178,10 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
                     ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
                     f26, pf = ks8.triton_clb_s8_direct_feat26(xh, sc, yg, True, True, use_wphi)
                     cg = torch.bmm(f26, wg_i)
-                    z = F.linear(ub, W_u).reshape(-1, rank_h)
-                    z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
+                    z = F.linear(ub, W_u) + F.linear(y, W_y) * ks4.fast_inv_rms_y(y, 1e-6).to(dt)
                     if use_wphi:
-                        z = torch.addmm(z, pf, W_phi.t())
-                    cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
+                        z = z + F.linear(pf.view(B, T, -1), W_phi)
+                    cs = F.linear(ks4.silu_rmsnorm(z, 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
                     xh, sc, u = ks8.triton_clb_s8_direct_step(xh, sc, yg, p_i, rc_i, cs, cg, 0.12, 0.68, i_s == 1, True)
                 u.sum().backward()
             elif S_mode == 4 and not save_x_in:
@@ -189,27 +189,24 @@ def bench_shape(name: str, B: int, T: int, D: int, G: int, rank_h: int, n_sub_st
                 u, tok = ks4.triton_clb_s4_seed(x0, rc0, G, box)
                 for i_s, (p_i, rc_i, wg_i, w2_i, anc) in enumerate([(p0_a, rc_a, wg_a, w2_a, False), (p0_b, rc_b, wg_b, w2_b, True)]):
                     ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
-                    z = F.linear(ub, W_u).reshape(-1, rank_h)
-                    z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
-                    cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
+                    z = F.linear(ub, W_u) + F.linear(y, W_y) * ks4.fast_inv_rms_y(y, 1e-6).to(dt)
+                    cs = F.linear(ks4.silu_rmsnorm(z, 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
                     u, tok = ks4.triton_clb_s4_step(tok, yg, p_i, rc_i, wg_i, cs, box, anc, 0.12, 0.68, i_s == 1, True, True)
                 (u.sum() + tok * 0).backward()
             elif S_mode == 4 and save_x_in:
                 xh, sc, u = ks4.triton_clb_s4_direct_seed(x0, rc0, G)
                 for i_s, (p_i, rc_i, wg_i, w2_i) in enumerate([(p0_a, rc_a, wg_a, w2_a), (p0_b, rc_b, wg_b, w2_b)]):
                     ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
-                    z = F.linear(ub, W_u).reshape(-1, rank_h)
-                    z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
-                    cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
+                    z = F.linear(ub, W_u) + F.linear(y, W_y) * ks4.fast_inv_rms_y(y, 1e-6).to(dt)
+                    cs = F.linear(ks4.silu_rmsnorm(z, 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
                     xh, sc, u = ks4.triton_clb_s4_direct_step(xh, sc, yg, p_i, rc_i, wg_i, cs, 0.12, 0.68, i_s == 1, True, True)
                 u.sum().backward()
             else:  # S=2 direct
                 xh, sc, u = ks4.triton_clb_direct_seed_generic(x0, rc0, G, 2)
                 for p_i, rc_i, wg_i, w2_i in [(p0_a, rc_a, wg_a, w2_a), (p0_b, rc_b, wg_b, w2_b)]:
                     ub = (u.mean(0) if u.shape[0] == 3 else u[0]).reshape(B, T, D)
-                    z = F.linear(ub, W_u).reshape(-1, rank_h)
-                    z = torch.addmm(z, ks4.fast_rms_norm_y(y).reshape(-1, D), W_y.t())
-                    cs = F.linear(ks4.silu_rmsnorm(z.view(B, T, rank_h), 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
+                    z = F.linear(ub, W_u) + F.linear(y, W_y) * ks4.fast_inv_rms_y(y, 1e-6).to(dt)
+                    cs = F.linear(ks4.silu_rmsnorm(z, 1e-6, rank_h ** -0.5), w2_i).view(B, T, G, -1)
                     xh, sc, u = ks2.triton_clb_s2_direct_step(xh, sc, yg, p_i, rc_i, wg_i, cs, 0.12, 0.68, True, True)
                 u.sum().backward()
 
@@ -245,10 +242,143 @@ def bench_butterfly_o(mods: dict, l2_buf):
         print(f"  {name}: base={t_base*n_layers:6.2f}ms | act_mode delta={(t_act-t_base)*n_layers:+6.2f}ms | wt_mode delta={(t_wt-t_base)*n_layers:+6.2f}ms")
 
 
+def bench_compiled_8b_interleaved(repo_root: Path):
+    """Interleaved 8B-width (D=4096, G=64, Dh=64, 32L proxy) torch.compile(fullgraph=True) benchmark.
+
+    Directly tests @yaoyu-33's Issue #1 8B Dense hypothesis: compares compiled Additive Baseline vs
+    compiled Clean-CLB Direct (0 graph breaks via torch.library.custom_op) vs Reversible (graph breaks)
+    and controller-lightness sweep (rank_h=128 vs 32 linear vs 0 pure W_geo) using interleaved rounds.
+    """
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep
+    from clean_clb.kernels_s2 import ReversibleCLBS2Box, triton_clb_s2_seed, triton_clb_s2_step
+
+    device, dt = "cuda", torch.bfloat16
+    B, T, D, H, H_kv, FFN = 1, 4096, 4096, 32, 8, 11008
+    n_blk = 4  # 4-layer stack scaled x8 -> exact 32L 8B proxy
+    scale_32l = 32.0 / n_blk
+    print(f"\n{'='*92}\n[Interleaved torch.compile 8B-Width Proxy: B={B}, T={T}, D={D}, FFN={FFN}, {n_blk}L -> x{scale_32l:.0f} (32L)]\n{'='*92}")
+
+    class _Mini8BBlock(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.qkv = nn.Linear(D, (H + 2 * H_kv) * (D // H), bias=False)
+            self.o = nn.Linear(D, D, bias=False)
+            self.w13 = nn.Linear(D, 2 * FFN, bias=False)
+            self.w2 = nn.Linear(FFN, D, bias=False)
+
+        def attn_mlp(self, u):
+            un = F.rms_norm(u, (D,), eps=1e-6)
+            qkv = self.qkv(un)
+            q, k, v = qkv.split((D, H_kv * (D // H), H_kv * (D // H)), dim=-1)
+            q = q.view(B, T, H, D // H).transpose(1, 2)
+            k = k.view(B, T, H_kv, D // H).transpose(1, 2)
+            v = v.view(B, T, H_kv, D // H).transpose(1, 2)
+            ya = self.o(F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True).transpose(1, 2).reshape(B, T, D))
+            hm = F.rms_norm(u + ya, (D,), eps=1e-6)
+            g, up = self.w13(hm).chunk(2, dim=-1)
+            ym = self.w2(F.silu(g) * up)
+            return ya + ym, un
+
+    class _Stack(nn.Module):
+        def __init__(self, mode: str, streams: int = 4, rank_h: int = 128, ctrl_act: str = "silu_rmsnorm"):
+            super().__init__()
+            self.mode = mode
+            self.blocks = nn.ModuleList([_Mini8BBlock() for _ in range(n_blk)])
+            if mode == "direct":
+                self.seed = CleanCLBSeed(D, streams=streams, dh=64, attn_roles=1)
+                self.steps = nn.ModuleList([
+                    CleanCLBStep(D, n_layer=32, layer_idx=i, streams=streams, dh=64,
+                                 n_roles_out=1, rank_h=rank_h, ctrl_act=ctrl_act, use_wphi=False)
+                    for i in range(n_blk)
+                ])
+            elif mode == "rev_s2":
+                self.seed = CleanCLBSeed(D, streams=2, dh=64, attn_roles=1)
+                self.steps = nn.ModuleList([
+                    CleanCLBStep(D, n_layer=32, layer_idx=i, streams=2, dh=64,
+                                 n_roles_out=1, rank_h=rank_h, ctrl_act=ctrl_act, use_wphi=False)
+                    for i in range(n_blk)
+                ])
+
+        def forward(self, x):
+            if self.mode == "base":
+                for blk in self.blocks:
+                    yb, _ = blk.attn_mlp(x)
+                    x = x + yb
+                return x
+            if self.mode == "direct":
+                xh, sc, u = self.seed(x)
+                for blk, st in zip(self.blocks, self.steps):
+                    yb, un = blk.attn_mlp(u)
+                    xh, sc, u = st(xh, sc, yb, un)
+                return u
+            # rev_s2 (graph-breaking @torch.compiler.disable control)
+            box = ReversibleCLBS2Box()
+            u_t, tok = triton_clb_s2_seed(x, self.seed.router.rc_full(), 64, box)
+            u = u_t[0].reshape(B, T, D)
+            for i, (blk, st) in enumerate(zip(self.blocks, self.steps)):
+                yb, un = blk.attn_mlp(u)
+                rm = st.router
+                cs = rm.build_ctrl_sem(un, yb)
+                u_t, tok = triton_clb_s2_step(
+                    tok, yb.view(B, T, 64, 64), rm.p_0, rm.rc_full(), rm.W_geo, cs,
+                    box, (i == n_blk - 1) or ((i + 1) % 2 == 0), st.eps_pos, st.eps_neg, True, True,
+                )
+                u = u_t[0].reshape(B, T, D)
+            return u + tok * 0.0
+
+    configs = [
+        ("Additive Baseline (compiled fullgraph)",             "base",   0, 0,   "silu_rmsnorm", True),
+        ("S=2 1-Role stride=2 Reversible (graph-break ctrl)",  "rev_s2", 2, 128, "silu_rmsnorm", False),
+        ("S=2 1-Role stride=2 Direct custom_op (fullgraph)",   "direct", 2, 128, "silu_rmsnorm", True),
+        ("S=4 1-Role stride=2 Direct custom_op (fullgraph)",   "direct", 4, 128, "silu_rmsnorm", True),
+        ("S=8 1-Role stride=2 Direct custom_op (fullgraph)",   "direct", 8, 128, "silu_rmsnorm", True),
+        ("S=4 1-Role stride=2 Direct rh=32 linear (fullgraph)","direct", 4, 32,  "linear",       True),
+        ("S=4 1-Role stride=2 Direct rh=0 geo-only (fullgraph)","direct",4, 0,   "linear",       True),
+    ]
+    x_in = torch.randn(B, T, D, device=device, dtype=dt)
+    dy = torch.randn(B, T, D, device=device, dtype=dt)
+    models = []
+    for label, mode, S, rh, act, fg in configs:
+        m = _Stack(mode, streams=S, rank_h=rh, ctrl_act=act).to(device=device, dtype=dt)
+        cm = torch.compile(m, fullgraph=fg)
+        # Warmup compile + verify zero graph breaks when fg=True
+        for _ in range(3):
+            m.zero_grad(set_to_none=True)
+            out = cm(x_in)
+            out.backward(dy)
+        torch.cuda.synchronize()
+        models.append((label, m, cm))
+
+    # Interleaved rotation (6 rounds x 5 steps/variant -> drift-proof!)
+    samples = {label: [] for label, _, _ in models}
+    for _ in range(6):
+        for label, m, cm in models:
+            st = torch.cuda.Event(enable_timing=True)
+            en = torch.cuda.Event(enable_timing=True)
+            torch.cuda.synchronize()
+            st.record()
+            for _ in range(5):
+                m.zero_grad(set_to_none=True)
+                out = cm(x_in)
+                out.backward(dy)
+            en.record()
+            torch.cuda.synchronize()
+            samples[label].append(st.elapsed_time(en) / 5.0 * scale_32l)
+
+    base_ms = sorted(samples[configs[0][0]])[len(samples[configs[0][0]]) // 2]
+    for label, _, _ in models:
+        med = sorted(samples[label])[len(samples[label]) // 2]
+        ovh = (med / base_ms - 1.0) * 100.0
+        print(f"  {label:<58s}: {med:7.2f} ms/32L ({ovh:+6.2f}%)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[1])
     ap.add_argument("--flush-l2", action="store_true")
+    ap.add_argument("--skip-compiled-8b", action="store_true")
     args = ap.parse_args()
     mods = load_standalone_modules(args.repo)
     print(f"GPU: {torch.cuda.get_device_name(0)} | PyTorch: {torch.__version__} | Triton: {triton.__version__}")
@@ -257,6 +387,8 @@ def main():
     bench_shape("4.7B d1024 MoE (11L x 8 accum)", B=2, T=4096, D=1024, G=16, rank_h=64, n_sub_step=176, mods=mods, l2_buf=l2_buf)
     bench_shape("8B FP8 Dense (32L x 1 accum)", B=1, T=4096, D=4096, G=64, rank_h=128, n_sub_step=64, mods=mods, l2_buf=l2_buf)
     bench_butterfly_o(mods, l2_buf)
+    if not args.skip_compiled_8b:
+        bench_compiled_8b_interleaved(args.repo)
 
 
 if __name__ == "__main__":

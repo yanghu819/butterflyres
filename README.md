@@ -100,9 +100,10 @@ Beyond NextTransformer 49B ([PR #128](https://github.com/Interactive-Active-AI/N
 butterflyres/
 ├── clean_clb/                        # Next-gen Zero-x0 Pure Rational Closed-Loop Butterfly (23L / FFN 5888, +0.836% FLOPs)
 │   ├── __init__.py                   # 4-equation CleanCLBModel (S=2/4/8, 1/3-Role, save_x_in, block_stride, upcycle_init)
-│   ├── kernels_s2.py                 # Ultra-lean 2-stream Cayley SO(2) Triton kernels (4x less state HBM than S=8)
-│   ├── kernels_s4.py                 # Single-warp Cayley SO(4) Triton kernels + fused seed & fast_rms_norm_y
-│   ├── kernels_s8.py                 # Single-warp Cayley SO(8) Triton kernels (CHUNK_T=32 occupancy + stateless direct mode)
+│   ├── wrappers.py                   # Framework-agnostic 5-line drop-in (CleanCLBSeed, CleanCLBStep, scale_locked, param groups)
+│   ├── kernels_s2.py                 # Ultra-lean 2-stream Cayley SO(2) Triton kernels + torch.library.custom_op (fullgraph=True)
+│   ├── kernels_s4.py                 # Single-warp Cayley SO(4) Triton kernels + CHUNK_T hoisting + custom_op + fast_inv_rms_y
+│   ├── kernels_s8.py                 # Single-warp Cayley SO(8) Triton kernels + CHUNK_T hoisting + custom_op (fullgraph=True)
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank_h=64, eps=(0.12, 0.68), anchor=2)
 │   └── config.json                   # Calibrated official v2_grid formal config (+0.8355% FLOPs, unknown={})
 ├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin + standalone Tier-2 modules

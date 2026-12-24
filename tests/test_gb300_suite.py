@@ -278,13 +278,112 @@ def test_cuda_direct_vs_reversible_vs_ref():
             assert c > 0.995, f"S={S}, R={R} {gname} grad cos={c}"
 
 
+def test_standalone_wrappers_and_param_routing():
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep, is_clean_clb_param, split_clean_clb_param_groups
+
+    torch.manual_seed(7)
+    B, T, D = 2, 6, 128
+    for S in (2, 4, 8):
+        for scale_locked in (False, True):
+            seed = CleanCLBSeed(D, streams=S, dh=64, attn_roles=1, scale_locked=scale_locked)
+            step = CleanCLBStep(D, n_layer=12, layer_idx=0, streams=S, dh=64, n_roles_out=1, rank_h=32, upcycle_init=True, scale_locked=scale_locked)
+            x0 = torch.randn(B, T, D, dtype=torch.float64)
+            y0 = torch.randn(B, T, D, dtype=torch.float64)
+            seed.double(); step.double()
+            seed.reset_parameters(); step.reset_parameters()
+            xh, sc, u0 = seed(x0)
+            xh, sc, u1 = step(xh, sc, y0, u0)
+            assert (u0 - x0).abs().max().item() < 1e-13, f"S={S} sl={scale_locked} seed upcycle identity err"
+            assert (u1 - (x0 + y0)).abs().max().item() < 1e-13, f"S={S} sl={scale_locked} step upcycle identity err"
+            if scale_locked:
+                # Verify exact sum-to-1 readout even under arbitrary non-zero parameter perturbation
+                with torch.no_grad():
+                    step.router.R_c_next.normal_(std=0.5)
+                    p0_e, rc_e, _, _ = step._effective_params(None)
+                assert (rc_e[0, :, :, 0].sum(dim=-1) - 1.0).abs().max().item() < 1e-13
+                assert p0_e[:, step.router.n_wings + S :].min().item() > 0.5 and p0_e[:, step.router.n_wings + S :].max().item() < 1.5
+
+        # Verify zero-init projections are separated cleanly from backbone Muon params
+        dummy = nn.ModuleDict({"backbone": nn.Linear(D, D, bias=False), "seed": seed, "step": step})
+        groups, bb = split_clean_clb_param_groups(dummy.named_parameters(), lr=1e-3, router_lr_mult=3.0)
+        assert len(groups) == 2 and groups[0]["weight_decay"] == 0.0 and groups[1]["weight_decay"] == 0.01
+        assert len(bb) == 1 and bb[0][0] == "backbone.weight"
+        assert not is_clean_clb_param("backbone.weight")
+        assert is_clean_clb_param("step.router.W_2") and is_clean_clb_param("step.router.W_geo")
+
+
+def test_cuda_fullgraph_compile_direct():
+    """Verify ZERO torch.compile graph breaks (fullgraph=True) + exact FWD/BWD parity for S in {2, 4, 8}."""
+    if not torch.cuda.is_available():
+        return
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep
+
+    device, dt = "cuda", torch.bfloat16
+    B, T, D = 2, 70, 256  # non-multiple of CHUNK_T
+    for S, rh, act in [(2, 32, "silu_rmsnorm"), (4, 32, "silu_rmsnorm"), (4, 0, "linear"), (8, 32, "silu_rmsnorm")]:
+        torch.manual_seed(99 + S)
+        class _TwoLayer(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.seed = CleanCLBSeed(D, streams=S, dh=64, attn_roles=1)
+                self.s0 = CleanCLBStep(D, n_layer=12, layer_idx=0, streams=S, dh=64, rank_h=rh, ctrl_act=act, use_wphi=(S == 8))
+                self.s1 = CleanCLBStep(D, n_layer=12, layer_idx=1, streams=S, dh=64, rank_h=rh, ctrl_act=act, use_wphi=False)
+                # Non-zero init on W_2 / W_geo so every backward path carries real gradients
+                with torch.no_grad():
+                    for st in (self.s0, self.s1):
+                        if st.router.W_geo is not None:
+                            st.router.W_geo.normal_(std=0.02)
+                        if st.router.W_2 is not None:
+                            st.router.W_2.normal_(std=0.02)
+
+            def forward(self, x, y0, y1):
+                xh, sc, u = self.seed(x)
+                xh, sc, u = self.s0(xh, sc, y0, F.rms_norm(u, (D,), eps=1e-6))
+                xh, sc, u = self.s1(xh, sc, y1, F.rms_norm(u, (D,), eps=1e-6))
+                return u
+
+        m_eager = _TwoLayer().to(device=device, dtype=dt)
+        m_comp = _TwoLayer().to(device=device, dtype=dt)
+        m_comp.load_state_dict(m_eager.state_dict())
+        compiled = torch.compile(m_comp, fullgraph=True)
+
+        x = torch.randn(B, T, D, device=device, dtype=dt, requires_grad=True)
+        y0 = torch.randn(B, T, D, device=device, dtype=dt, requires_grad=True)
+        y1 = torch.randn(B, T, D, device=device, dtype=dt, requires_grad=True)
+        x2, y02, y12 = [t.detach().clone().requires_grad_(True) for t in (x, y0, y1)]
+        gu = torch.randn(B, T, D, device=device, dtype=dt)
+
+        u_e = m_eager(x, y0, y1)
+        (u_e * gu).sum().backward()
+        u_c = compiled(x2, y02, y12)
+        (u_c * gu).sum().backward()
+
+        u_rel = (u_e.float() - u_c.float()).norm().item() / (u_e.float().norm().item() + 1e-6)
+        assert u_rel < 1e-2, f"compile fwd rel diff S={S} rh={rh}: {u_rel}"
+        for (n1, p1), (n2, p2) in zip(m_eager.named_parameters(), m_comp.named_parameters()):
+            if p1.grad is None and p2.grad is None:
+                continue
+            assert p1.grad is not None and p2.grad is not None, f"missing grad {n1}"
+            g1, g2 = p1.grad.float().flatten(), p2.grad.float().flatten()
+            if g1.norm().item() < 1e-8 and g2.norm().item() < 1e-8:
+                continue
+            cos = F.cosine_similarity(g1, g2, dim=0).item()
+            assert cos > 0.999, f"compile grad cos S={S} rh={rh} {n1}: {cos}"
+
+
 if __name__ == "__main__":
     test_butterfly_o_exact_so_h_and_fold()
     test_butterfly_rope_gqa()
     test_s2_reference_math_and_gradcheck()
     test_upcycle_init_exact_step0_and_step1_symmetry_break()
     test_bwd_chunk_occupancy()
+    test_standalone_wrappers_and_param_routing()
     print("CPU_GB300_SUITE_ALL_PASSED")
     if torch.cuda.is_available():
         test_cuda_direct_vs_reversible_vs_ref()
+        test_cuda_fullgraph_compile_direct()
         print("CUDA_GB300_DIRECT_PARITY_ALL_PASSED")

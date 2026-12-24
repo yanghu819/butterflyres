@@ -30,9 +30,16 @@ import torch.nn.functional as F
 from torch._subclasses.fake_tensor import FakeTensor
 from torch.utils.checkpoint import checkpoint as grad_checkpoint
 
-from nanochat.flash_attention import flash_attn
-from nexttransformer.models import backbone
-from nexttransformer.models.lm import ReferenceLM
+try:
+    from nanochat.flash_attention import flash_attn
+    from nexttransformer.models import backbone
+    from nexttransformer.models.lm import ReferenceLM
+    _HAS_NEXTTRANSFORMER = True
+except Exception:
+    flash_attn = None
+    backbone = None
+    ReferenceLM = nn.Module
+    _HAS_NEXTTRANSFORMER = False
 try:
     from nexttransformer.runtime.speedups import patches as _speedup_patches
 except Exception:
@@ -49,6 +56,7 @@ from .kernels_s4 import (
     ReversibleCLBS4Box,
     can_use_clb_triton,
     carry_gamma_ref,
+    fast_inv_rms_y,
     fast_rms_norm_y,
     ref_clb_s4_step,
     silu_rmsnorm,
@@ -90,7 +98,8 @@ def _opt(config, key: str, default):
 
 
 def _gauss_zerosum_(param: torch.Tensor, center: float, std: float, stream_dim: int = -2) -> None:
-    eta = torch.randn_like(param, dtype=torch.float32) * std
+    acc_dt = torch.float64 if param.dtype == torch.float64 else torch.float32
+    eta = torch.randn_like(param, dtype=acc_dt) * std
     eta = eta - eta.mean(dim=stream_dim, keepdim=True)
     param.copy_((center + eta).to(param.dtype))
 
@@ -228,20 +237,31 @@ class CleanCLBSublayer(nn.Module):
             return None
         B, T, D = y.shape
         dt = y.dtype
-        z = F.linear(u_bar.to(dt), self.W_u.to(dt)).reshape(-1, self.rank_h)
+        u_in = u_bar if u_bar.dtype == dt else u_bar.to(dt)
+        wu = self.W_u if self.W_u.dtype == dt else self.W_u.to(dt)
+        z = F.linear(u_in, wu)
         if self.W_y is not None:
-            y_norm = fast_rms_norm_y(y, eps=1e-6).to(dt)
-            z = torch.addmm(z, y_norm.reshape(-1, D), self.W_y.to(dt).t())
+            wy = self.W_y if self.W_y.dtype == dt else self.W_y.to(dt)
+            if dt in (torch.bfloat16, torch.float32):
+                # Linearity of RMSNorm (no affine weight): (y / RMS(y)) @ W_y^T == (y @ W_y^T) / RMS(y).
+                # Avoids materializing & rereading a full [B, T, D] normalized y tensor (saves 67 MB/block @ 8B).
+                inv_y = fast_inv_rms_y(y, eps=1e-6).to(dt)
+                z = z + F.linear(y, wy) * inv_y
+            else:
+                y_norm = fast_rms_norm_y(y, eps=1e-6).to(dt)
+                z = torch.addmm(z.reshape(-1, self.rank_h), y_norm.reshape(-1, D), wy.t()).view(B, T, self.rank_h)
         if self.W_phi is not None and phi_flat is not None:
-            z = torch.addmm(z, phi_flat.to(dt).reshape(-1, self.phi_in_dim), self.W_phi.to(dt).t())
-        z = z.view(B, T, self.rank_h)
+            wp = self.W_phi if self.W_phi.dtype == dt else self.W_phi.to(dt)
+            pf = phi_flat if phi_flat.dtype == dt else phi_flat.to(dt)
+            z = torch.addmm(z.reshape(-1, self.rank_h), pf.reshape(-1, self.phi_in_dim), wp.t()).view(B, T, self.rank_h)
 
         inv_sqrt_r = self.rank_h ** -0.5
         if self.ctrl_act == "silu_rmsnorm":
             h = silu_rmsnorm(z, eps=1e-6, scale=inv_sqrt_r)
         else:
             h = z * inv_sqrt_r
-        return F.linear(h, self.W_2.to(h.dtype)).view(B, T, self.groups, self.c_dim)
+        w2 = self.W_2 if self.W_2.dtype == h.dtype else self.W_2.to(h.dtype)
+        return F.linear(h, w2).view(B, T, self.groups, self.c_dim)
 
 
 class CleanCLBModel(ReferenceLM):
@@ -449,7 +469,7 @@ class CleanCLBModel(ReferenceLM):
         capture = self._diag_armed and self.training and torch.is_grad_enabled() and x0.is_cuda
 
         # ---- Fast Path 0: S=2 1-Warp Fused Triton Engine (4x less state HBM than S=8) ----
-        if S == 2 and can_use_clb_triton(x0, Dh, S):
+        if S == 2 and can_use_clb_triton(x0, Dh, S, direct=self.save_x_in):
             if self.save_x_in:
                 xh, sc, u_cur_t = triton_clb_direct_seed_generic(x0, seed_head.rc_full(), G, 2)
                 u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
@@ -489,7 +509,7 @@ class CleanCLBModel(ReferenceLM):
             return u_cur, None
 
         # ---- Fast Path A: S=4 1-Warp Fused Triton Engine (Reversible OR Stateless Direct) ----
-        if S == 4 and can_use_clb_triton(x0, Dh, S):
+        if S == 4 and can_use_clb_triton(x0, Dh, S, direct=self.save_x_in):
             if self.save_x_in:
                 xh, sc, u_cur_t = triton_clb_s4_direct_seed(x0, seed_head.rc_full(), G)
                 u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
@@ -531,7 +551,7 @@ class CleanCLBModel(ReferenceLM):
             return u_cur, None
 
         # ---- Fast Path B: S=8 1-Warp Triton Engine (Reversible OR Stateless Direct for GB300/MoE) ----
-        if S == 8 and can_use_clb_triton(x0, Dh, S):
+        if S == 8 and can_use_clb_triton(x0, Dh, S, direct=self.save_x_in):
             if self.save_x_in:
                 xh, sc, u_cur_t = triton_clb_s8_direct_seed(x0, seed_head.rc_full(), G)
                 u_cur = self._unpack_u(u_cur_t, self.attn_roles, B, T, D)
