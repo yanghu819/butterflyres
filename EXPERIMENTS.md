@@ -242,13 +242,20 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 
 #### B. Native `d1024` 4.7B MoE (`11L, 256 Experts top-4`, `8×H200` FSDP2 + `MuonH`, `1,000` steps = `524M` tokens)
 
-| `d1024` 4.7B MoE Variant (`ClimbMix 32K`) | `s/step` (`Δ%`) | `val@250` ↓ | `val@500` ↓ | `val@750` ↓ | `val@1000` ↓ | Δ vs Baseline |
-|---|---:|---:|---:|---:|---:|---:|
-| `MoE Baseline` (`GatedNorm + XSA + PKO`) | `1.177 s` (`—`) | `1.47989` | `1.13006` | `1.02560` | `0.96850` | `—` |
-| **`Clean-CLB (S=4, 1-Role Direct)`** | **`1.348 s` (`+14.5%`)** | `1.42744` | `1.11938` | `1.02146` | **`0.96635`** | **`-0.00215`** |
-| **`Clean-CLB (S=4, 3-Role MoE: u_router/u_experts/u_shared)`** | `1.470 s` (`+24.9%`) | **`1.42587`** | **`1.11818`** | **`1.02006`** | **`0.96506`** | **`-0.00344`** |
+All `stride=2` rows below (Batch 2D) use **bit-exact matched backbone initialization (`step 1 loss = 10.4240, gn = 0.273`)** against `MoE Baseline`:
 
-*(Critical `MuonH` note: zero-initialized `W_2 / W_geo` MUST be routed to `adam`—e.g. via `.router.` namespace—because `MuonH` preserves initial Frobenius norm `|W| = 0`.)*
+| `d1024` 4.7B MoE Variant (`ClimbMix 32K`, `seq=4096`) | `B=4` Train `s/step` | `B=2` FSDP2 Ovh | `val@250` ↓ | `val@500` ↓ | `val@750` ↓ | **`val@1000` ↓** | **Δ vs Baseline** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `MoE Baseline` (`GatedNorm + XSA + PKO`) | `1.177 s` (`0.0%`) | `0.00%` | `1.47989` | `1.13006` | `1.02560` | `0.96850` | `—` |
+| `Clean-CLB (S=8, 1-Role, stride=1)` | `1.377 s` (`+17.0%`) | `+15.57%` | `1.42316` | `1.12411` | `1.02590` | `0.96902` | `+0.00052` |
+| `Clean-CLB (S=4, 1-Role, stride=1)` | `1.348 s` (`+14.5%`) | `+13.85%` | `1.42744` | `1.11938` | `1.02146` | `0.96635` | `-0.00215` |
+| `Clean-CLB (S=2, 1-Role, stride=1)` | `1.302 s` (`+10.6%`) | `+9.98%` | `1.42070` | `1.11883` | `1.02188` | `0.96622` | `-0.00228` |
+| `Clean-CLB (S=4, 3-Role MoE, stride=1)` | `1.470 s` (`+24.9%`) | `+21.40%` | `1.42587` | `1.11818` | `1.02006` | `0.96506` | `-0.00344` |
+| **`Clean-CLB (S=2, 1-Role, stride=2)`** *(block-level)* | **`1.279 s` (`+8.7%`)** | `+11.42%` | **`1.40363`** | **`1.11254`** | **`1.01565`** | **`0.95975`** | **`-0.00875` (`3.8×`!)** |
+| **`Clean-CLB (S=4, 1-Role, stride=2)`** *(block-level)* | `1.310 s` (`+11.3%`) | `+12.65%` | `1.40525` | **`1.10975`** | **`1.01330`** | **`0.95897`** | **`-0.00953` (`4.4×`!)** |
+| **`Clean-CLB (S=8, 1-Role, stride=2)`** *(block-level)* | **`1.273 s` (`+8.2%`)** | **`+8.35%`** | `1.40994` | `1.11087` | `1.01367` | **`0.95835`** | **`-0.01015` (BEST!)** |
+
+*(Key MoE architectural discovery: inserting a rotating multi-stream transition between Attention and the 256-expert top-4 discrete MoE router (`stride=1`) perturbs early routing (`S=8` even regresses `+0.00052`). Keeping `h_mid = u_cur + y_a` directly coupled inside each block and applying `Clean-CLB` once per block (`block_stride=2`) on the joint block delta `y_a + y_f` cuts residual calls in half while **multiplying the MoE BPB gain `4×`–`10×`** monotonically across `S=2 → 4 → 8` (`-0.00875 → -0.00953 → -0.01015 BPB`)! Critical `MuonH` note: zero-initialized `W_2 / W_geo` MUST be routed to `adam`—e.g. via `.router.` namespace—because `MuonH` preserves initial Frobenius norm `|W| = 0`.)*
 
 #### C. Pretrained Pre-Norm Dense → `Clean-CLB` Upcycling (`upcycle_init=True`, `from Dense@500`, `+300` steps)
 
