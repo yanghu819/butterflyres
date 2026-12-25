@@ -19,6 +19,7 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 import torch.nn as nn
@@ -314,6 +315,48 @@ def test_standalone_wrappers_and_param_routing():
         assert is_clean_clb_param("step.router.W_2") and is_clean_clb_param("step.router.W_geo")
 
 
+def test_cuda_gather_direct_gradients():
+    """Exercise nonzero controller weights, both butterfly orders and a partial tile."""
+    if not torch.cuda.is_available():
+        return
+    from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep
+
+    for streams in (2, 4):
+        torch.manual_seed(300)
+        seed = CleanCLBSeed(768, streams=streams, scale_locked=True).cuda()
+        layers = [
+            CleanCLBStep(768, 32, i, streams=streams, rank_h=128, scale_locked=True).cuda()
+            for i in (0, 1)
+        ]
+        with torch.no_grad():
+            for layer in layers:
+                layer.router.W_2.normal_(std=0.02)
+                layer.router.W_geo.normal_(std=0.02)
+
+        x, y, z, u = [
+            torch.randn(1, 129, 768, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+            for _ in range(4)
+        ]
+        inputs = (x, y, z, u, *seed.parameters(), *layers[0].parameters(), *layers[1].parameters())
+        grad = torch.randn_like(x)
+
+        def run():
+            xh, sc, _ = seed(x)
+            xh, sc, _ = layers[0](xh, sc, y, u)
+            _, _, out = layers[1](xh, sc, z, u)
+            return out.detach(), torch.autograd.grad(out, inputs, grad_outputs=grad)
+
+        with patch.dict("os.environ", CLB_TRITON="1", CLB_GATHER="0", CLB_BWD_CHUNK_T=""):
+            expected, ref_grads = run()
+        with patch.dict("os.environ", CLB_TRITON="1", CLB_GATHER="1", CLB_BWD_CHUNK_T="16"):
+            actual, grads = run()
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        # Tile boundaries and the grouped FP32 reductions change addition order.
+        for i, (value, ref) in enumerate(zip(grads, ref_grads)):
+            rel = (value.float() - ref.float()).norm() / ref.float().norm().clamp_min(1e-6)
+            assert rel < 0.005, f"S={streams} gradient {i} relative L2 error {rel.item()}"
+
+
 def test_cuda_fullgraph_compile_direct():
     """Verify ZERO torch.compile graph breaks (fullgraph=True) + exact FWD/BWD parity for S in {2, 4, 8}."""
     if not torch.cuda.is_available():
@@ -385,5 +428,6 @@ if __name__ == "__main__":
     print("CPU_GB300_SUITE_ALL_PASSED")
     if torch.cuda.is_available():
         test_cuda_direct_vs_reversible_vs_ref()
+        test_cuda_gather_direct_gradients()
         test_cuda_fullgraph_compile_direct()
         print("CUDA_GB300_DIRECT_PARITY_ALL_PASSED")
