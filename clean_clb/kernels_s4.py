@@ -47,6 +47,11 @@ def can_use_clb_triton(x: torch.Tensor, dh: int, streams: int, direct: bool = Fa
     return (not isinstance(x, FakeTensor)) and (_len_torch_dispatch_stack() == 0)
 
 
+def _use_gather(roles: int) -> bool:
+    """Only specialize the direct, single-readout shape measured in the dense runs."""
+    return HAS_TRITON and roles == 1 and os.environ.get("CLB_GATHER") == "1" and hasattr(tl, "gather")
+
+
 def _pick_bwd_chunk(bt: int, g: int = 1) -> tuple[int, int]:
     """Pick backward CHUNK_T to saturate Hopper/Blackwell SMs (>= 4096 warps when possible).
 
@@ -596,6 +601,15 @@ if HAS_TRITON:
         return tl.minimum(tl.maximum(val, -65000.0), 65000.0).to(tl.float16)
 
     @triton.jit
+    def _control_value(values, offsets, lane: tl.constexpr, GATHER: tl.constexpr):
+        # The controls already live in registers. A one-element gather replaces
+        # a masked warp reduction per scalar. The final sum only unboxes that element.
+        if GATHER:
+            return tl.sum(tl.gather(values, tl.full((1,), lane, tl.int32), axis=0), axis=0)
+        else:
+            return tl.sum(tl.where(offsets == lane, values, 0.0), axis=0)
+
+    @triton.jit
     def _clb_s4_step_fwd_kernel(
         X_HAT_IN, SCALE_IN, Y,
         P0, Rc_NEXT, W_GEO, CTRL_SEM,
@@ -606,6 +620,7 @@ if HAS_TRITON:
         EPS_POS: tl.constexpr, EPS_NEG: tl.constexpr, REVERSE_BF: tl.constexpr,
         HAS_DYN: tl.constexpr, HAS_GEO: tl.constexpr,
         USE_Y_FB: tl.constexpr, USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
+        GATHER: tl.constexpr = False,
     ):
         """v2 Register-Hoisted CHUNK_T-Tiled S=4 Forward Kernel.
         Hoists P0, Rc_NEXT, and all 16 W_GEO rows into registers ONCE per CHUNK_T tokens (zero per-token weight loads).
@@ -724,12 +739,12 @@ if HAS_TRITON:
 
             x0 = xh0 * s_in; x1 = xh1 * s_in; x2 = xh2 * s_in; x3 = xh3 * s_in
             if USE_ROT:
-                t0 = p0_0 + tl.sum(tl.where(c_offs == 0, cf, 0.0), axis=0)
-                t1 = p0_1 + tl.sum(tl.where(c_offs == 1, cf, 0.0), axis=0)
-                t2 = p0_2 + tl.sum(tl.where(c_offs == 2, cf, 0.0), axis=0)
-                t3 = p0_3 + tl.sum(tl.where(c_offs == 3, cf, 0.0), axis=0)
-                t4 = p0_4 + tl.sum(tl.where(c_offs == 4, cf, 0.0), axis=0)
-                t5 = p0_5 + tl.sum(tl.where(c_offs == 5, cf, 0.0), axis=0)
+                t0 = p0_0 + _control_value(cf, c_offs, 0, GATHER)
+                t1 = p0_1 + _control_value(cf, c_offs, 1, GATHER)
+                t2 = p0_2 + _control_value(cf, c_offs, 2, GATHER)
+                t3 = p0_3 + _control_value(cf, c_offs, 3, GATHER)
+                t4 = p0_4 + _control_value(cf, c_offs, 4, GATHER)
+                t5 = p0_5 + _control_value(cf, c_offs, 5, GATHER)
                 if not REVERSE_BF:
                     x0, x1 = _cayley_wing_fwd(t0, x0, x1); x2, x3 = _cayley_wing_fwd(t1, x2, x3)
                     x0, x2 = _cayley_wing_fwd(t2, x0, x2); x1, x3 = _cayley_wing_fwd(t3, x1, x3)
@@ -739,15 +754,15 @@ if HAS_TRITON:
                     x0, x2 = _cayley_wing_fwd(t2, x0, x2); x1, x3 = _cayley_wing_fwd(t3, x1, x3)
                     x0, x1 = _cayley_wing_fwd(t0, x0, x1); x2, x3 = _cayley_wing_fwd(t1, x2, x3)
 
-            gam0 = _carry_gamma_fwd(p0_6 + tl.sum(tl.where(c_offs == 6, cf, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam1 = _carry_gamma_fwd(p0_7 + tl.sum(tl.where(c_offs == 7, cf, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam2 = _carry_gamma_fwd(p0_8 + tl.sum(tl.where(c_offs == 8, cf, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam3 = _carry_gamma_fwd(p0_9 + tl.sum(tl.where(c_offs == 9, cf, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
+            gam0 = _carry_gamma_fwd(p0_6 + _control_value(cf, c_offs, 6, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam1 = _carry_gamma_fwd(p0_7 + _control_value(cf, c_offs, 7, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam2 = _carry_gamma_fwd(p0_8 + _control_value(cf, c_offs, 8, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam3 = _carry_gamma_fwd(p0_9 + _control_value(cf, c_offs, 9, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
 
-            n0 = x0 * gam0 + (p0_10 + tl.sum(tl.where(c_offs == 10, cf, 0.0), axis=0)) * y
-            n1 = x1 * gam1 + (p0_11 + tl.sum(tl.where(c_offs == 11, cf, 0.0), axis=0)) * y
-            n2 = x2 * gam2 + (p0_12 + tl.sum(tl.where(c_offs == 12, cf, 0.0), axis=0)) * y
-            n3 = x3 * gam3 + (p0_13 + tl.sum(tl.where(c_offs == 13, cf, 0.0), axis=0)) * y
+            n0 = x0 * gam0 + (p0_10 + _control_value(cf, c_offs, 10, GATHER)) * y
+            n1 = x1 * gam1 + (p0_11 + _control_value(cf, c_offs, 11, GATHER)) * y
+            n2 = x2 * gam2 + (p0_12 + _control_value(cf, c_offs, 12, GATHER)) * y
+            n3 = x3 * gam3 + (p0_13 + _control_value(cf, c_offs, 13, GATHER)) * y
 
             inv_o = tl.rsqrt((tl.sum(n0 * n0) + tl.sum(n1 * n1) + tl.sum(n2 * n2) + tl.sum(n3 * n3)) * INV_NDH + 1e-6)
             tl.store(SCALE_OUT + bg, 1.0 / inv_o)
@@ -756,25 +771,25 @@ if HAS_TRITON:
             tl.store(X_HAT_OUT + xb + 2 * DH + d, (n2 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
             tl.store(X_HAT_OUT + xb + 3 * DH + d, (n3 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
 
-            r00 = tl.sum(tl.where(c_offs == 14, cf, 0.0), axis=0)
-            r01 = tl.sum(tl.where(c_offs == 15, cf, 0.0), axis=0)
-            r02 = tl.sum(tl.where(c_offs == 16, cf, 0.0), axis=0)
-            r03 = tl.sum(tl.where(c_offs == 17, cf, 0.0), axis=0)
+            r00 = _control_value(cf, c_offs, 14, GATHER)
+            r01 = _control_value(cf, c_offs, 15, GATHER)
+            r02 = _control_value(cf, c_offs, 16, GATHER)
+            r03 = _control_value(cf, c_offs, 17, GATHER)
             u0 = (rc00 + r00) * n0 + (rc01 + r01) * n1 + (rc02 + r02) * n2 + (rc03 + r03) * n3
             tl.store(U_OUT + 0 * BT_GDH + db + d, u0.to(U_OUT.dtype.element_ty))
 
             if R == 3:
-                r10 = tl.sum(tl.where(c_offs == 18, cf, 0.0), axis=0)
-                r11 = tl.sum(tl.where(c_offs == 19, cf, 0.0), axis=0)
-                r12 = tl.sum(tl.where(c_offs == 20, cf, 0.0), axis=0)
-                r13 = tl.sum(tl.where(c_offs == 21, cf, 0.0), axis=0)
+                r10 = _control_value(cf, c_offs, 18, GATHER)
+                r11 = _control_value(cf, c_offs, 19, GATHER)
+                r12 = _control_value(cf, c_offs, 20, GATHER)
+                r13 = _control_value(cf, c_offs, 21, GATHER)
                 u1 = (rc10 + r10) * n0 + (rc11 + r11) * n1 + (rc12 + r12) * n2 + (rc13 + r13) * n3
                 tl.store(U_OUT + 1 * BT_GDH + db + d, u1.to(U_OUT.dtype.element_ty))
 
-                r20 = tl.sum(tl.where(c_offs == 22, cf, 0.0), axis=0)
-                r21 = tl.sum(tl.where(c_offs == 23, cf, 0.0), axis=0)
-                r22 = tl.sum(tl.where(c_offs == 24, cf, 0.0), axis=0)
-                r23 = tl.sum(tl.where(c_offs == 25, cf, 0.0), axis=0)
+                r20 = _control_value(cf, c_offs, 22, GATHER)
+                r21 = _control_value(cf, c_offs, 23, GATHER)
+                r22 = _control_value(cf, c_offs, 24, GATHER)
+                r23 = _control_value(cf, c_offs, 25, GATHER)
                 u2 = (rc20 + r20) * n0 + (rc21 + r21) * n1 + (rc22 + r22) * n2 + (rc23 + r23) * n3
                 tl.store(U_OUT + 2 * BT_GDH + db + d, u2.to(U_OUT.dtype.element_ty))
 
@@ -792,6 +807,7 @@ if HAS_TRITON:
         HAS_GX_OUT: tl.constexpr, HAS_DYN: tl.constexpr, HAS_GEO: tl.constexpr,
         USE_Y_FB: tl.constexpr, USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
         WRITE_REC: tl.constexpr = True,
+        GATHER: tl.constexpr = False,
     ):
         """v2 Register-Hoisted S=4 Backward Kernel:
         Hoists P0, Rc_NEXT, W_GEO once per chunk; accumulates gp0 & gW_geo in registers (eliminates DCTRL_G, FEAT_G & bmm).
@@ -845,22 +861,30 @@ if HAS_TRITON:
 
         gp0_acc = tl.zeros([C_PAD], dtype=tl.float32)
         if HAS_GEO:
-            wg0 = tl.load(W_GEO + wg_b + 0 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg1 = tl.load(W_GEO + wg_b + 1 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg2 = tl.load(W_GEO + wg_b + 2 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg3 = tl.load(W_GEO + wg_b + 3 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg4 = tl.load(W_GEO + wg_b + 4 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg5 = tl.load(W_GEO + wg_b + 5 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg6 = tl.load(W_GEO + wg_b + 6 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg7 = tl.load(W_GEO + wg_b + 7 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg8 = tl.load(W_GEO + wg_b + 8 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg9 = tl.load(W_GEO + wg_b + 9 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg10 = tl.load(W_GEO + wg_b + 10 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg11 = tl.load(W_GEO + wg_b + 11 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg12 = tl.load(W_GEO + wg_b + 12 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg13 = tl.load(W_GEO + wg_b + 13 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg14 = tl.load(W_GEO + wg_b + 14 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg15 = tl.load(W_GEO + wg_b + 15 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+            if GATHER:
+                # Load W_geo[feature, control] once per tile. Put the 18 controls
+                # on the reduction axis so one reduction returns all 16 dphi values.
+                # Only the register tile is padded. The stored weights stay compact.
+                row = tl.arange(0, 16)[None, :]
+                col = tl.arange(0, C_PAD)[:, None]
+                wmat = tl.load(W_GEO + wg_b + row * C_DIM + col, mask=col < C_DIM, other=0.0).to(tl.float32)
+            else:
+                wg0 = tl.load(W_GEO + wg_b + 0 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg1 = tl.load(W_GEO + wg_b + 1 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg2 = tl.load(W_GEO + wg_b + 2 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg3 = tl.load(W_GEO + wg_b + 3 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg4 = tl.load(W_GEO + wg_b + 4 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg5 = tl.load(W_GEO + wg_b + 5 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg6 = tl.load(W_GEO + wg_b + 6 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg7 = tl.load(W_GEO + wg_b + 7 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg8 = tl.load(W_GEO + wg_b + 8 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg9 = tl.load(W_GEO + wg_b + 9 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg10 = tl.load(W_GEO + wg_b + 10 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg11 = tl.load(W_GEO + wg_b + 11 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg12 = tl.load(W_GEO + wg_b + 12 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg13 = tl.load(W_GEO + wg_b + 13 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg14 = tl.load(W_GEO + wg_b + 14 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg15 = tl.load(W_GEO + wg_b + 15 * C_DIM + c_offs, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
 
             gwg0 = tl.zeros([C_PAD], dtype=tl.float32); gwg1 = tl.zeros([C_PAD], dtype=tl.float32)
             gwg2 = tl.zeros([C_PAD], dtype=tl.float32); gwg3 = tl.zeros([C_PAD], dtype=tl.float32)
@@ -898,10 +922,10 @@ if HAS_TRITON:
                 gn2 = tl.zeros([DH], dtype=tl.float32); gn3 = tl.zeros([DH], dtype=tl.float32)
 
             du = tl.load(DU_OUT + 0 * BT_GDH + db + d).to(tl.float32)
-            gn0 += (rc00 + tl.sum(tl.where(c_offs == 14, ctrl_v, 0.0), axis=0)) * du
-            gn1 += (rc01 + tl.sum(tl.where(c_offs == 15, ctrl_v, 0.0), axis=0)) * du
-            gn2 += (rc02 + tl.sum(tl.where(c_offs == 16, ctrl_v, 0.0), axis=0)) * du
-            gn3 += (rc03 + tl.sum(tl.where(c_offs == 17, ctrl_v, 0.0), axis=0)) * du
+            gn0 += (rc00 + _control_value(ctrl_v, c_offs, 14, GATHER)) * du
+            gn1 += (rc01 + _control_value(ctrl_v, c_offs, 15, GATHER)) * du
+            gn2 += (rc02 + _control_value(ctrl_v, c_offs, 16, GATHER)) * du
+            gn3 += (rc03 + _control_value(ctrl_v, c_offs, 17, GATHER)) * du
             du_n0 = du * n0; du_n1 = du * n1; du_n2 = du * n2; du_n3 = du * n3
             grc00 += du_n0; grc01 += du_n1; grc02 += du_n2; grc03 += du_n3
             gdr00 = tl.sum(du_n0, axis=0); gdr01 = tl.sum(du_n1, axis=0)
@@ -911,20 +935,20 @@ if HAS_TRITON:
             gdr20 = zero_b; gdr21 = zero_b; gdr22 = zero_b; gdr23 = zero_b
             if R == 3:
                 du = tl.load(DU_OUT + 1 * BT_GDH + db + d).to(tl.float32)
-                gn0 += (rc10 + tl.sum(tl.where(c_offs == 18, ctrl_v, 0.0), axis=0)) * du
-                gn1 += (rc11 + tl.sum(tl.where(c_offs == 19, ctrl_v, 0.0), axis=0)) * du
-                gn2 += (rc12 + tl.sum(tl.where(c_offs == 20, ctrl_v, 0.0), axis=0)) * du
-                gn3 += (rc13 + tl.sum(tl.where(c_offs == 21, ctrl_v, 0.0), axis=0)) * du
+                gn0 += (rc10 + _control_value(ctrl_v, c_offs, 18, GATHER)) * du
+                gn1 += (rc11 + _control_value(ctrl_v, c_offs, 19, GATHER)) * du
+                gn2 += (rc12 + _control_value(ctrl_v, c_offs, 20, GATHER)) * du
+                gn3 += (rc13 + _control_value(ctrl_v, c_offs, 21, GATHER)) * du
                 du_n0 = du * n0; du_n1 = du * n1; du_n2 = du * n2; du_n3 = du * n3
                 grc10 += du_n0; grc11 += du_n1; grc12 += du_n2; grc13 += du_n3
                 gdr10 = tl.sum(du_n0, axis=0); gdr11 = tl.sum(du_n1, axis=0)
                 gdr12 = tl.sum(du_n2, axis=0); gdr13 = tl.sum(du_n3, axis=0)
 
                 du = tl.load(DU_OUT + 2 * BT_GDH + db + d).to(tl.float32)
-                gn0 += (rc20 + tl.sum(tl.where(c_offs == 22, ctrl_v, 0.0), axis=0)) * du
-                gn1 += (rc21 + tl.sum(tl.where(c_offs == 23, ctrl_v, 0.0), axis=0)) * du
-                gn2 += (rc22 + tl.sum(tl.where(c_offs == 24, ctrl_v, 0.0), axis=0)) * du
-                gn3 += (rc23 + tl.sum(tl.where(c_offs == 25, ctrl_v, 0.0), axis=0)) * du
+                gn0 += (rc20 + _control_value(ctrl_v, c_offs, 22, GATHER)) * du
+                gn1 += (rc21 + _control_value(ctrl_v, c_offs, 23, GATHER)) * du
+                gn2 += (rc22 + _control_value(ctrl_v, c_offs, 24, GATHER)) * du
+                gn3 += (rc23 + _control_value(ctrl_v, c_offs, 25, GATHER)) * du
                 du_n0 = du * n0; du_n1 = du * n1; du_n2 = du * n2; du_n3 = du * n3
                 grc20 += du_n0; grc21 += du_n1; grc22 += du_n2; grc23 += du_n3
                 gdr20 = tl.sum(du_n0, axis=0); gdr21 = tl.sum(du_n1, axis=0)
@@ -934,16 +958,16 @@ if HAS_TRITON:
             gw0 = tl.sum(gn0 * y, axis=0); gw1 = tl.sum(gn1 * y, axis=0)
             gw2 = tl.sum(gn2 * y, axis=0); gw3 = tl.sum(gn3 * y, axis=0)
 
-            w0 = p0_10 + tl.sum(tl.where(c_offs == 10, ctrl_v, 0.0), axis=0)
-            w1 = p0_11 + tl.sum(tl.where(c_offs == 11, ctrl_v, 0.0), axis=0)
-            w2 = p0_12 + tl.sum(tl.where(c_offs == 12, ctrl_v, 0.0), axis=0)
-            w3 = p0_13 + tl.sum(tl.where(c_offs == 13, ctrl_v, 0.0), axis=0)
+            w0 = p0_10 + _control_value(ctrl_v, c_offs, 10, GATHER)
+            w1 = p0_11 + _control_value(ctrl_v, c_offs, 11, GATHER)
+            w2 = p0_12 + _control_value(ctrl_v, c_offs, 12, GATHER)
+            w3 = p0_13 + _control_value(ctrl_v, c_offs, 13, GATHER)
             gy_lin = gn0 * w0 + gn1 * w1 + gn2 * w2 + gn3 * w3
 
-            gam0, ig0, dg0 = _carry_gamma_inv_and_deriv(p0_6 + tl.sum(tl.where(c_offs == 6, ctrl_v, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam1, ig1, dg1 = _carry_gamma_inv_and_deriv(p0_7 + tl.sum(tl.where(c_offs == 7, ctrl_v, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam2, ig2, dg2 = _carry_gamma_inv_and_deriv(p0_8 + tl.sum(tl.where(c_offs == 8, ctrl_v, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
-            gam3, ig3, dg3 = _carry_gamma_inv_and_deriv(p0_9 + tl.sum(tl.where(c_offs == 9, ctrl_v, 0.0), axis=0), EPS_POS, EPS_NEG, USE_DAMP)
+            gam0, ig0, dg0 = _carry_gamma_inv_and_deriv(p0_6 + _control_value(ctrl_v, c_offs, 6, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam1, ig1, dg1 = _carry_gamma_inv_and_deriv(p0_7 + _control_value(ctrl_v, c_offs, 7, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam2, ig2, dg2 = _carry_gamma_inv_and_deriv(p0_8 + _control_value(ctrl_v, c_offs, 8, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
+            gam3, ig3, dg3 = _carry_gamma_inv_and_deriv(p0_9 + _control_value(ctrl_v, c_offs, 9, GATHER), EPS_POS, EPS_NEG, USE_DAMP)
 
             r0 = (n0 - w0 * y) * ig0; r1 = (n1 - w1 * y) * ig1
             r2 = (n2 - w2 * y) * ig2; r3 = (n3 - w3 * y) * ig3
@@ -953,12 +977,12 @@ if HAS_TRITON:
             gn0 *= gam0; gn1 *= gam1; gn2 *= gam2; gn3 *= gam3
 
             if USE_ROT:
-                t0 = p0_0 + tl.sum(tl.where(c_offs == 0, ctrl_v, 0.0), axis=0)
-                t1 = p0_1 + tl.sum(tl.where(c_offs == 1, ctrl_v, 0.0), axis=0)
-                t2 = p0_2 + tl.sum(tl.where(c_offs == 2, ctrl_v, 0.0), axis=0)
-                t3 = p0_3 + tl.sum(tl.where(c_offs == 3, ctrl_v, 0.0), axis=0)
-                t4 = p0_4 + tl.sum(tl.where(c_offs == 4, ctrl_v, 0.0), axis=0)
-                t5 = p0_5 + tl.sum(tl.where(c_offs == 5, ctrl_v, 0.0), axis=0)
+                t0 = p0_0 + _control_value(ctrl_v, c_offs, 0, GATHER)
+                t1 = p0_1 + _control_value(ctrl_v, c_offs, 1, GATHER)
+                t2 = p0_2 + _control_value(ctrl_v, c_offs, 2, GATHER)
+                t3 = p0_3 + _control_value(ctrl_v, c_offs, 3, GATHER)
+                t4 = p0_4 + _control_value(ctrl_v, c_offs, 4, GATHER)
+                t5 = p0_5 + _control_value(ctrl_v, c_offs, 5, GATHER)
                 if not REVERSE_BF:
                     r0, r3, gn0, gn3, gt4 = _rev_inv_cayley_wing_bwd(t4, r0, r3, gn0, gn3)
                     r1, r2, gn1, gn2, gt5 = _rev_inv_cayley_wing_bwd(t5, r1, r2, gn1, gn2)
@@ -998,7 +1022,12 @@ if HAS_TRITON:
             if HAS_DYN:
                 tl.store(DCTRL_SEM + cb + c_offs, dctrl_v.to(DCTRL_SEM.dtype.element_ty), mask=c_mask)
 
-            inv_in = tl.rsqrt((tl.sum(r0 * r0) + tl.sum(r1 * r1) + tl.sum(r2 * r2) + tl.sum(r3 * r3)) * INV_NDH + 1e-6)
+            # Sum the streams per lane before the warp reduction. This changes
+            # FP32 addition order, so the default path keeps its original reductions.
+            if GATHER:
+                inv_in = tl.rsqrt(tl.sum(r0 * r0 + r1 * r1 + r2 * r2 + r3 * r3) * INV_NDH + 1e-6)
+            else:
+                inv_in = tl.rsqrt((tl.sum(r0 * r0) + tl.sum(r1 * r1) + tl.sum(r2 * r2) + tl.sum(r3 * r3)) * INV_NDH + 1e-6)
             s_in = 1.0 / inv_in
             xh0 = r0 * inv_in; xh1 = r1 * inv_in; xh2 = r2 * inv_in; xh3 = r3 * inv_in
             if WRITE_REC:
@@ -1038,39 +1067,78 @@ if HAS_TRITON:
                 gwg13 += (tl.sum(xh2 * xh3, axis=0) * INV_DH) * dctrl_v
                 gwg14 += f14 * dctrl_v
 
-                gh0 = (tl.sum(dctrl_v * wg4, axis=0) * (4.0 * INV_DH / ((e0 + 1.0) * (e0 + 1.0)))) * xh0
-                gh1 = (tl.sum(dctrl_v * wg5, axis=0) * (4.0 * INV_DH / ((e1 + 1.0) * (e1 + 1.0)))) * xh1
-                gh2 = (tl.sum(dctrl_v * wg6, axis=0) * (4.0 * INV_DH / ((e2 + 1.0) * (e2 + 1.0)))) * xh2
-                gh3 = (tl.sum(dctrl_v * wg7, axis=0) * (4.0 * INV_DH / ((e3 + 1.0) * (e3 + 1.0)))) * xh3
+                if GATHER:
+                    dphi = tl.sum(wmat * dctrl_v[:, None], axis=0)
+                    df0 = _control_value(dphi, c_offs, 0, True)
+                    df1 = _control_value(dphi, c_offs, 1, True)
+                    df2 = _control_value(dphi, c_offs, 2, True)
+                    df3 = _control_value(dphi, c_offs, 3, True)
+                    df4 = _control_value(dphi, c_offs, 4, True)
+                    df5 = _control_value(dphi, c_offs, 5, True)
+                    df6 = _control_value(dphi, c_offs, 6, True)
+                    df7 = _control_value(dphi, c_offs, 7, True)
+                    df8 = _control_value(dphi, c_offs, 8, True)
+                    df9 = _control_value(dphi, c_offs, 9, True)
+                    df10 = _control_value(dphi, c_offs, 10, True)
+                    df11 = _control_value(dphi, c_offs, 11, True)
+                    df12 = _control_value(dphi, c_offs, 12, True)
+                    df13 = _control_value(dphi, c_offs, 13, True)
+                    df14 = _control_value(dphi, c_offs, 14, True)
+                    df15 = _control_value(dphi, c_offs, 15, True)
+                else:
+                    df0 = tl.sum(dctrl_v * wg0, axis=0)
+                    df1 = tl.sum(dctrl_v * wg1, axis=0)
+                    df2 = tl.sum(dctrl_v * wg2, axis=0)
+                    df3 = tl.sum(dctrl_v * wg3, axis=0)
+                    df4 = tl.sum(dctrl_v * wg4, axis=0)
+                    df5 = tl.sum(dctrl_v * wg5, axis=0)
+                    df6 = tl.sum(dctrl_v * wg6, axis=0)
+                    df7 = tl.sum(dctrl_v * wg7, axis=0)
+                    df8 = tl.sum(dctrl_v * wg8, axis=0)
+                    df9 = tl.sum(dctrl_v * wg9, axis=0)
+                    df10 = tl.sum(dctrl_v * wg10, axis=0)
+                    df11 = tl.sum(dctrl_v * wg11, axis=0)
+                    df12 = tl.sum(dctrl_v * wg12, axis=0)
+                    df13 = tl.sum(dctrl_v * wg13, axis=0)
+                    df14 = tl.sum(dctrl_v * wg14, axis=0)
+                    df15 = tl.sum(dctrl_v * wg15, axis=0)
 
-                sg = tl.sum(dctrl_v * wg8, axis=0) * INV_DH
+                gh0 = (df4 * (4.0 * INV_DH / ((e0 + 1.0) * (e0 + 1.0)))) * xh0
+                gh1 = (df5 * (4.0 * INV_DH / ((e1 + 1.0) * (e1 + 1.0)))) * xh1
+                gh2 = (df6 * (4.0 * INV_DH / ((e2 + 1.0) * (e2 + 1.0)))) * xh2
+                gh3 = (df7 * (4.0 * INV_DH / ((e3 + 1.0) * (e3 + 1.0)))) * xh3
+
+                sg = df8 * INV_DH
                 gh0 += sg * xh1; gh1 += sg * xh0
-                sg = tl.sum(dctrl_v * wg9, axis=0) * INV_DH
+                sg = df9 * INV_DH
                 gh0 += sg * xh2; gh2 += sg * xh0
-                sg = tl.sum(dctrl_v * wg10, axis=0) * INV_DH
+                sg = df10 * INV_DH
                 gh0 += sg * xh3; gh3 += sg * xh0
-                sg = tl.sum(dctrl_v * wg11, axis=0) * INV_DH
+                sg = df11 * INV_DH
                 gh1 += sg * xh2; gh2 += sg * xh1
-                sg = tl.sum(dctrl_v * wg12, axis=0) * INV_DH
+                sg = df12 * INV_DH
                 gh1 += sg * xh3; gh3 += sg * xh1
-                sg = tl.sum(dctrl_v * wg13, axis=0) * INV_DH
+                sg = df13 * INV_DH
                 gh2 += sg * xh3; gh3 += sg * xh2
 
-                grhox = tl.sum(dctrl_v * wg14, axis=0) * (0.5 * (1.0 - f14 * f14))
+                grhox = df14 * (0.5 * (1.0 - f14 * f14))
                 if USE_Y_FB:
-                    gm0 = tl.sum(dctrl_v * wg0, axis=0) * INV_DH
-                    gm1 = tl.sum(dctrl_v * wg1, axis=0) * INV_DH
-                    gm2 = tl.sum(dctrl_v * wg2, axis=0) * INV_DH
-                    gm3 = tl.sum(dctrl_v * wg3, axis=0) * INV_DH
+                    gm0 = df0 * INV_DH
+                    gm1 = df1 * INV_DH
+                    gm2 = df2 * INV_DH
+                    gm3 = df3 * INV_DH
                     gh0 += gm0 * y_hat; gh1 += gm1 * y_hat; gh2 += gm2 * y_hat; gh3 += gm3 * y_hat
-                    grhog = tl.sum(dctrl_v * wg15, axis=0) * (0.5 * (1.0 - f15 * f15))
+                    grhog = df15 * (0.5 * (1.0 - f15 * f15))
                     g_yhat = gm0 * xh0 + gm1 * xh1 + gm2 * xh2 + gm3 * xh3
                     dot_y = (tl.sum(g_yhat * y_hat, axis=0) - grhog) * INV_DH
                     gy_lin += inv_y * (g_yhat - dot_y * y_hat)
                 else:
                     grhog = zero_b
 
-                dot_x = (tl.sum(gh0 * xh0) + tl.sum(gh1 * xh1) + tl.sum(gh2 * xh2) + tl.sum(gh3 * xh3) - grhox + grhog) * INV_NDH
+                if GATHER:
+                    dot_x = (tl.sum(gh0 * xh0 + gh1 * xh1 + gh2 * xh2 + gh3 * xh3) - grhox + grhog) * INV_NDH
+                else:
+                    dot_x = (tl.sum(gh0 * xh0) + tl.sum(gh1 * xh1) + tl.sum(gh2 * xh2) + tl.sum(gh3 * xh3) - grhox + grhog) * INV_NDH
                 gn0 += inv_in * (gh0 - dot_x * xh0)
                 gn1 += inv_in * (gh1 - dot_x * xh1)
                 gn2 += inv_in * (gh2 - dot_x * xh2)
@@ -1350,6 +1418,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s4_direct_
             x_hat_out, scale_out, u_out, ctrl_out,
             BT, BT * G * Dh,
             G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=32, CHUNK_T=chunk_t,
+            GATHER=_use_gather(R),
             INV_NDH=1.0 / (4 * Dh), INV_DH=1.0 / Dh,
             EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg), REVERSE_BF=bool(reverse_bf),
             HAS_DYN=bool(has_dyn), HAS_GEO=bool(has_geo),
@@ -1410,6 +1479,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s4_direct_
             dctrl_sem if has_dyn else gp0_part, gp0_part, gwg_part, grc_part,
             BT, BT * G * Dh,
             G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=32, CHUNK_T=chunk_t,
+            GATHER=_use_gather(R),
             INV_NDH=1.0 / (4 * Dh), INV_DH=1.0 / Dh,
             EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg), REVERSE_BF=bool(reverse_bf),
             HAS_GX_OUT=has_gx_out, HAS_DYN=bool(has_dyn), HAS_GEO=has_geo,
