@@ -8,23 +8,17 @@
   "options": {
     "streams": 4,
     "dh": 64,
-    "rank_h": 32,
-    "rank_x": 8,
-    "use_wphi": 1,
-    "alpha_rw": 1.0,
-    "alpha_rot": 0.25,
-    "c_t": 1.0,
-    "g_sem_init": 0.5,
-    "g_max": 1.5,
-    "ball_m": 3.0,
-    "enc_init_std": 1.5,
-    "rc_init_span": 0.03
+    "sub_groups": 4,
+    "rank": 20,
+    "c_t": 1.6,
+    "read_softmax": 1
   },
   "debug_options": {
     "streams": 2,
     "dh": 16,
-    "rank_h": 8,
-    "rank_x": 4
+    "sub_groups": 4,
+    "rank": 8,
+    "read_softmax": 1
   },
   "calibrate": "expert_width"
 }
