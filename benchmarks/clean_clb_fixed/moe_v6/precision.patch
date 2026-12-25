@@ -1,0 +1,68 @@
+diff --git a/moe_plugin/clean_clb/__init__.py b/moe_plugin/clean_clb/__init__.py
+index b4970a3..b520b3a 100644
+--- a/moe_plugin/clean_clb/__init__.py
++++ b/moe_plugin/clean_clb/__init__.py
+@@ -27,2 +27,3 @@ from moe.model import MoELM
+ from .kernels_s4 import (
++    TUNED,
+     can_use_moe_clb_triton,
+@@ -240,2 +241,6 @@ class CleanCLBSublayer(nn.Module):
+             ctrl_geo = torch.bmm(f16_g, wg_eff).transpose(0, 1).reshape(B, T, G, self.ctrl_dim)
++            # The backward op allocates dctrl with ctrl.dtype. Promote before
++            # combining both branches so small controller gradients survive.
++            if TUNED:
++                ctrl_sem, ctrl_geo = ctrl_sem.float(), ctrl_geo.float()
+             ctrl = ctrl_sem + ctrl_geo * self.alpha_rw
+diff --git a/moe_plugin/clean_clb/kernels_s4.py b/moe_plugin/clean_clb/kernels_s4.py
+index 82ec5c1..0cf797e 100644
+--- a/moe_plugin/clean_clb/kernels_s4.py
++++ b/moe_plugin/clean_clb/kernels_s4.py
+@@ -34,2 +34,6 @@ _len_torch_dispatch_stack = _C._len_torch_dispatch_stack
+ S_REF = 1.0
++# Read once before custom-op registration. Fake and real kernels must agree
++# on the state dtype throughout compilation and CUDA Graph capture.
++TUNED = os.environ.get("CLB_TUNED") == "1"
++STATE_DTYPE = torch.float32 if TUNED else torch.float16
+ V0_S4 = -1.0 / math.sqrt(3.0)  # sig_rat(V0_S4) === 0.250000
+@@ -57,2 +61,5 @@ def can_use_moe_clb_triton(x: torch.Tensor, dh: int, streams: int) -> bool:
+ def _pick_chunk(bt: int, g: int = 1, max_c: int = 32) -> tuple[int, int]:
++    # Cap the register-hoisted loop at 16 tokens to expose more warps.
++    if TUNED:
++        max_c = min(max_c, 16)
+     for c in (32, 16, 8, 4, 1):
+@@ -308,3 +315,3 @@ if HAS_TRITON:
+                 sc = 1.0 / inv
+-                xh = (x * inv).to(tl.float16)
++                xh = (x * inv).to(XH.dtype.element_ty)
+                 tl.store(SC + tg, sc)
+@@ -555,6 +562,6 @@ if HAS_TRITON:
+                 oxb = XHO + tg * 256
+-                tl.store(oxb + 0 * 64 + d, (o0 * inv_o).to(tl.float16))
+-                tl.store(oxb + 1 * 64 + d, (o1 * inv_o).to(tl.float16))
+-                tl.store(oxb + 2 * 64 + d, (o2 * inv_o).to(tl.float16))
+-                tl.store(oxb + 3 * 64 + d, (o3 * inv_o).to(tl.float16))
++                tl.store(oxb + 0 * 64 + d, (o0 * inv_o).to(XHO.dtype.element_ty))
++                tl.store(oxb + 1 * 64 + d, (o1 * inv_o).to(XHO.dtype.element_ty))
++                tl.store(oxb + 2 * 64 + d, (o2 * inv_o).to(XHO.dtype.element_ty))
++                tl.store(oxb + 3 * 64 + d, (o3 * inv_o).to(XHO.dtype.element_ty))
+
+@@ -739,3 +746,3 @@ if HAS_TRITON:
+         rc0c = rc0.contiguous().float()
+-        xh = torch.empty((BT, g, 4, 64), device=x0.device, dtype=torch.float16)
++        xh = torch.empty((BT, g, 4, 64), device=x0.device, dtype=STATE_DTYPE)
+         sc = torch.empty((BT, g), device=x0.device, dtype=torch.float32)
+@@ -750,3 +757,3 @@ if HAS_TRITON:
+         return (
+-            torch.empty((B * T, g, 4, 64), device=x0.device, dtype=torch.float16),
++            torch.empty((B * T, g, 4, 64), device=x0.device, dtype=STATE_DTYPE),
+             torch.empty((B * T, g), device=x0.device, dtype=torch.float32),
+@@ -853,3 +860,3 @@ if HAS_TRITON:
+         BT = B * T
+-        xho = torch.empty((BT, G, 4, 64), device=yg.device, dtype=torch.float16)
++        xho = torch.empty((BT, G, 4, 64), device=yg.device, dtype=STATE_DTYPE)
+         sco = torch.empty((BT, G), device=yg.device, dtype=torch.float32)
+@@ -870,3 +877,3 @@ if HAS_TRITON:
+         return (
+-            torch.empty((B * T, G, 4, 64), device=yg.device, dtype=torch.float16),
++            torch.empty((B * T, G, 4, 64), device=yg.device, dtype=STATE_DTYPE),
+             torch.empty((B * T, G), device=yg.device, dtype=torch.float32),
