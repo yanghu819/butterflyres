@@ -10,15 +10,16 @@
     "dh": 64,
     "sub_groups": 4,
     "rank": 20,
-    "c_t": 1.6,
-    "read_softmax": 1
+    "c_t": 2.0,
+    "write_mode": 0
   },
   "debug_options": {
     "streams": 2,
     "dh": 16,
     "sub_groups": 4,
     "rank": 8,
-    "read_softmax": 1
+    "c_t": 2.0,
+    "write_mode": 0
   },
   "calibrate": "expert_width"
 }
