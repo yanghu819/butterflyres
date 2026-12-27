@@ -32,9 +32,11 @@ for i in range(1, 22):
 PYEOF
 export DATA_PATH="$(pwd)"
 
-# 4. Prepare Slowrun 100M FineWeb dataset (for Slowrun Tiny & Slowrun 1h)
+# 4. Prepare Slowrun 100M FineWeb dataset + upstream CUDA kernel helpers (for Slowrun Tiny & Slowrun 1h)
 git clone --depth 1 https://github.com/qlabs-eng/slowrun.git /tmp/slowrun_upstream
 cp /tmp/slowrun_upstream/prepare_data.py benchmarks/slowrun/
+cp /tmp/slowrun_upstream/tiny/cuda_kernels.py benchmarks/slowrun/tiny/
+cp /tmp/slowrun_upstream/fp8_swiglu.py benchmarks/slowrun/ 2>/dev/null || true
 (cd benchmarks/slowrun && python3 prepare_data.py)
 ```
 

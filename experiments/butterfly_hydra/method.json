@@ -1,7 +1,7 @@
 {
   "name": "butterfly_hydra",
   "family": "others",
-  "title": "ButterflyHydra (27L SO(8) Butterfly Working Memory + Subspace N-gram + Fused Canon A-D)",
+  "title": "ButterflyHydra (26L SO(8) Butterfly Working Memory + Subspace N-gram + Fused Canon A-D)",
   "options": {
     "streams": 8,
     "groups": 24,

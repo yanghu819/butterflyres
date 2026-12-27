@@ -6,7 +6,7 @@ on 8B FP8 Dense and sparse MoE backbones (stateless `save_x_in=True` via `torch.
 Quick 5-Line Integration Example (Block-Strided `block_stride=2`, `1-Role`, `torch.compile`-safe):
     from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep, split_clean_clb_param_groups
 
-    seed = CleanCLBSeed(width=D, n_layer=L, streams=4, dh=64, attn_roles=1)
+    seed = CleanCLBSeed(width=D, streams=4, dh=64, attn_roles=1)
     steps = nn.ModuleList([
         CleanCLBStep(width=D, n_layer=L, layer_idx=i, streams=4, dh=64,
                      n_roles_out=1, rank_h=64, use_wphi=False, upcycle_init=False)
@@ -112,6 +112,8 @@ class CleanCLBSeed(nn.Module):
         scale_locked: bool = False,
     ):
         super().__init__()
+        if streams not in (2, 4, 8):
+            raise ValueError(f"streams ({streams}) must be one of (2, 4, 8)")
         if width % dh != 0:
             raise ValueError(f"width ({width}) must be divisible by dh ({dh})")
         self.width = int(width)
@@ -181,6 +183,8 @@ class CleanCLBStep(nn.Module):
         scale_locked: bool = False,
     ):
         super().__init__()
+        if streams not in (2, 4, 8):
+            raise ValueError(f"streams ({streams}) must be one of (2, 4, 8)")
         if width % dh != 0:
             raise ValueError(f"width ({width}) must be divisible by dh ({dh})")
         self.width = int(width)

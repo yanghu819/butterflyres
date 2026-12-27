@@ -115,7 +115,10 @@ class CleanCLBSublayer(nn.Module):
 
     @torch.no_grad()
     def reset_parameters(self) -> None:
-        g = torch.Generator(device=self.router.W_x.device).manual_seed(4300 + self.sublayer_idx)
+        dev = self.router.W_x.device
+        if dev.type == "meta":
+            return
+        g = torch.Generator(device=dev).manual_seed(4300 + self.sublayer_idx)
         # Unit-normal init: Adam step (5.25e-3) rotates each column by a smooth 0.525% per step!
         self.router.W_x.normal_(0.0, 1.0, generator=g)
         self.router.W_y.normal_(0.0, 1.0, generator=g)

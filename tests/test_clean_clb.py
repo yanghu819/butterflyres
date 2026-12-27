@@ -3,6 +3,12 @@ from __future__ import annotations
 
 import dataclasses
 import os
+from pathlib import Path
+import sys
+
+_ROOT = Path(__file__).resolve().parents[1]
+if (_ROOT / "nexttransformer").is_dir() and str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
 import pytest
 import torch

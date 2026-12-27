@@ -12,7 +12,6 @@ All plugins verified with zero edits to shared `NextTransformer` core files:
 | `v56_sqrtnorm_so8` | `0.0` | `0.0` | `1,354,798,344` | `4.7144 GF/t` | `+0.900%` | `{}` | `369/369` | `0.0` |
 | `butterfly_canon` | `0.0` | `0.0` | `1,348,027,144` | `4.6737 GF/t` | `+0.027%` | `{}` | `323/323` + Canon | `0.0` |
 | `butterfly_hydra` (`26L / FFN 4736`) | `0.0` | `0.0` (H200 BF16 parity `max_grad=4.88e-4`) | `1,726,324,638` | `4.6920 GF/t` | `+0.420%` | `{}` | `365/365` + Canon + N-gram | `0.0` |
-| `butterfly_v2` (`26L / FFN 4736`, pure residual) | `0.0` | *pending GPU* | `1,387,940,766` | `4.6742 GF/t` | `+0.038%` | `{}` | `418/418` (`adamw wd=0`) | `0.0` |
 
 ## 2. Official Tokenizer, Data & CORE Provenance
 
@@ -215,7 +214,7 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 
 ### 7.3 Official 49.152B `--formal` Run (`clean_clb`, COMPLETED & AUDITED: `ok: true`, `#1` Overall BPB)
 
-- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `1.354B` params, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `171/171` upstream CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, `0` core NextTransformer edits. Upstream PR: [`Interactive-Active-AI/NextTransformer#137`](https://github.com/Interactive-Active-AI/NextTransformer/pull/137).
+- **Config & Cost Proof**: [`clean_clb/config.json`](clean_clb/config.json) & [`calibration/clean_clb-2026-12-22/`](calibration/clean_clb-2026-12-22/) — `23L / FFN 5888`, `1.354B` params, `4.711437 GF/t` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED, `171/171` upstream CPU CI PASSED, `18/18` CUDA 6-Gate PASSED, `0` core NextTransformer edits. Upstream PR: [**`Interactive-Active-AI/NextTransformer#137` (MERGED, `b86a2fc`)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/137).
 - **Official Cumulative Read-Only Audit** ([`results/clean_clb_49b_formal/audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json) & [`clean_clb.json`](results/clean_clb_49b_formal/clean_clb.json)): **`ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0`**, single uninterrupted segment (`46,875` updates, `49,152,000,000` input tokens), `189` periodic vals, `6` full-prompt CORE-22 evaluations (`truncation: "none"`).
 - **1T-Scale Stability & Efficiency**: Steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.41 GB` VRAM** (`-7.0 GB` vs `v1`), **`grad_norm_max_after_500 = 0.4961`** (`@step 720`, **`28×` quieter** than `v1`'s `13.76`, zero spikes across `49.152B` tokens!).
 - **Final Checkpoint & Full Logs**: ModelScope `torushy/butterflyres` under `runs/clean_clb_formal_49b/` (final `checkpoint_00046875` + 213 files committed at **`2abb8815`**, `model.pt` SHA-256 `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386`; milestone checkpoints at `8k: 7629aa55`, `16k: f1adc34e`, `24k: b829757a`, `32k: ddc1296b`, `40k: f90173f9`).
@@ -276,7 +275,7 @@ All 48 raw `metrics.jsonl` / `val_*.json` logs are publicly archived on ModelSco
 | `Exp 1` (`+ clb_lr = 0.125× adam_lr`, `wd=0.01`) | `1.112811` | `0.958717` | `0.895416` | **`-0.001361` ✓** | — | **`1.285 s` (`+9.4%`)** | `3.748` |
 | `Exp 2` (`+ scale_locked=True` `sum=1` read, bounded `w_0`, clean `u_bar`) | `1.111300` | `0.957547` | **`0.894751`** | **`-0.002026` ✓✓** | — | `1.308 s` (`+11.4%`) | `3.688` |
 | `Exp 3` (`+ depth-scaled erasure eps=(0.03, 0.16)`) | `1.111143` | `0.957422` | `0.894812` | `-0.001965` ✓✓ | — | `1.307 s` (`+11.3%`) | `3.697` |
-| **`Exp 4` (Cured `S=4, 1-Role, stride=1`, `eps=(0.03, 0.24)`)** | **`1.107234`** | **`0.953782`** | **`0.891655`** | **`-0.005122` ✓✓✓** | *running 3k* | **`1.326 s` (`+12.9%`)** | **`3.863 / 4.0`** |
+| **`Exp 4` (Cured `S=4, 1-Role, stride=1`, `eps=(0.03, 0.24)`)** | **`1.107234`** | **`0.953782`** | **`0.891655`** | **`-0.005122` ✓✓✓** | `—` | **`1.326 s` (`+12.9%`)** | **`3.863 / 4.0`** |
 
 *(Root-cause finding for `MuonH` MoE backbones: at `clb_lr = 1.0× track.adam_lr`, the Clean-CLB/backbone LR ratio is `0.231`—`7.7×` hotter than NextTransformer Dense's `0.030`—reproducing the exact `HC` Step-1500 crossover seen on official `d1024-240tpp`. Matching the `0.030` ratio (`clb_lr = 0.125× adam_lr`, `wd=0.01`), adding `scale_locked=True` (`sum=1` readout, bounded `w_0 ∈ (0.5, 1.5)`, clean `u_bar = RMSNorm(u)`), and using `stride=1` (`2.5×` the gain of `stride=2` for only `+18 ms`) flips `@1500` from `+0.00016` to **`-0.005122 BPB`** with `erank = 3.863/4.0` and `routing_imbalance = 1.34`.)*
 
@@ -340,33 +339,31 @@ Matched exactly to the `NextTransformer` `d1024-240tpp` MoE FSDP2 layout (`11L, 
 
 ## 8. Official NextTransformer MoE Track (`moe/PROTOCOL.md`, Dolma3 HQ, Marin `MuonH`)
 
-Drop-in official plugin [`moe_plugin/clean_clb/`](moe_plugin/clean_clb/) (`0` edits to `moe/optim.py`, `moe/model.py`, or any shared core `moe/` file). Calibrated and admitted on both official MoE tracks with full `expert_width` preserved (`[PASS] moe-conservation-v1` on both `d768-240tpp` and `d1024-240tpp`, `16/16` Triton primitive + `2L` full-MoE CUDA parity passed):
+Drop-in official plugin [`moe_plugin/clean_clb/`](moe_plugin/clean_clb/) (`v11`, `0` edits to `moe/optim.py`, `moe/model.py`, or any shared core `moe/` file; `0` `MuonH` params / `0` extra NCCL collectives). Calibrated and admitted on both official MoE tracks with full `expert_width` preserved (`[PASS] moe-conservation-v1` on both `d768-240tpp` and `d1024-240tpp`, `24/24` Triton primitive + `2L` full-MoE CUDA parity + CPU `preflight --control-flow` passed):
 
-- **`d768-240tpp`**: `9.454556e8 FLOPs/token` (**`+0.9148%`**, `expert_width = 384` intact)
-- **`d1024-240tpp`**: `1.710271e9 FLOPs/token` (**`+0.9273%`**, `expert_width = 512` intact)
+- **`d768-240tpp` (`v11`)**: `9.451331e8 FLOPs/token` (**`+0.8804%`**, `expert_width = 384` intact)
+- **`d1024-240tpp` (`v11`)**: `1.709680e9 FLOPs/token` (**`+0.8924%`**, `expert_width = 512` intact)
 
-### 8.1 Official Same-Node 8×H200 `moe.throughput` (`d768-240tpp`, `micro-batch 8`, [`throughput_d768_clean_clb_v6.json`](moe_plugin/throughput_d768_clean_clb_v6.json))
+### 8.1 Verified 2,000-Step `Clean-CLB v11` Showdown (`d768-240tpp`, Dolma3 HQ, `strided-128`, 8×H200)
 
-| Method (`d768-240tpp`, 8×H200 FSDP2 BF16) | `s/update` ↓ | Throughput (`tok/s`) ↑ | Relative vs Baseline ↑ | MFU | Peak VRAM ↓ |
-|---|---:|---:|---:|---:|---:|
-| `baseline` | `0.3419 s` | `766,722` | `1.000×` | `9.08%` | `59.33 GiB` |
-| **`clean_clb v6` (ours, `S=4, G=12, rh=32+8`)** | **`0.4328 s`** | **`605,670`** | **`0.790×`** | **`7.23%`** | **`67.92 GiB`** |
-| `ihc` (official `#2`, final `0.76204`) | `0.4337 s` | `604,503` | `0.788×` | `7.18%` | `66.55 GiB` |
-| `more` (official `#1`, final `0.76112`, `G=64 r=8`) | `0.5186 s` | `505,506` | `0.659×` | `6.03%` | `72.14 GiB` |
+| Method (`d768-240tpp`, exact `strided-128` val) | `@500` ↓ | `@1000` ↓ | `@1500` ↓ | **`@2000` ↓** | **Δ vs `#1 MoRE` (`@2000`)** | Train `tok/s` ↑ | `gn` (end / max) | `imb` ↓ |
+|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `more` (official `#1`, final `0.76112`, `G=64 r=8`) | `1.76700` | `1.27133` | `1.14524` | `1.07791` | `0.00000` | `505,506` | — | — |
+| `clean_clb v11a` (`sub_g=4, wm=0`, default, `0 MuonH`) | `1.76842` | `1.26490` | **`1.14239`** | `1.07795` | `+0.00004` | `628,100` | `0.375 / 0.567` | `2.599` |
+| **`clean_clb v11b` (`sub_g=4, wm=1`, simplex, `0 MuonH`)** | `1.76896` | **`1.26424`** | `1.14260` | **`1.07773`** | **`-0.00018`** | `594,100` | `0.396 / 0.641` | **`2.543`** |
+| `clean_clb v11c` (`sub_g=1, wm=0`, fastest, `0 MuonH`) | **`1.76660`** | `1.26483` | `1.14286` | `1.07808` | `+0.00017` | **`641,400`** | `0.381 / 0.613` | `2.545` |
 
-*`Clean-CLB v6` runs slightly faster than `iHC` and **`+19.8%` faster (`-4.22 GiB` VRAM)** than official `#1 MoRE`!*
-
-### 8.2 Exact Same-Sampler (`strided-128`) 1,500-Step Showdown (`d768-240tpp`, Dolma3 HQ, 8×H200)
+### 8.2 Earlier `v1 → v6` `1,500`-Step Progression & Same-Node `moe.throughput` Reference (`d768-240tpp`, 8×H200)
 
 | Method (`d768-240tpp`, exact `strided-128` val) | `@500` ↓ | `@1000` ↓ | **`@1500` ↓** | **Δ vs `iHC`** | **Δ vs `#1 MoRE`** | Train `tok/s` | `imb` ↓ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `ihc` (same-sampler rerun) | `1.77022` | `1.27017` | `1.14460` | `0.00000` | `-0.00064` | `608,004` | `2.38` |
-| **`clean_clb v6a` (65k-bounded, `rh=32+8`, `MoELM`)** | **`1.75925`** | **`1.26707`** | **`1.14469`** | **`+0.00009`** | **`-0.00055`** | **`611,442`** | **`2.25`** |
+| `clean_clb v6a` (65k-bounded, `rh=32+8`, `MoELM`) | `1.75925` | `1.26707` | `1.14469` | `+0.00009` | `-0.00055` | `611,442` | `2.25` |
 | `clean_clb v4b` (unbounded, `rh=32+8`, `MoELM`) | `1.75967` | `1.26751` | `1.14476` | `+0.00016` | `-0.00048` | `621,287` | `2.33` |
 | `more` (official `#1`, final `0.76112`) | `1.76700` | `1.27133` | `1.14524` | `+0.00064` | `0.00000` | `505,506` | — |
 | `clean_clb v3b` (`1D W_u, rh=32`, pure `SO(4)`) | `1.77477` | `1.27093` | `1.14632` | `+0.00172` | `+0.00108` | `650,748` | `2.17` |
 | `clean_clb v2b` (pure lossless `SO(4)`, `alpha=0.20`) | `1.78190` | `1.27683` | `1.14898` | `+0.00438` | `+0.00374` | `653,300` | `2.21` |
 | `clean_clb v1` (asymmetric carry + `MuonH` enc) | `1.75477` | `1.28256` | `1.15425` | `+0.00965` | `+0.00901` | `594,288` | `2.33` |
-| `baseline` (same-sampler `@500` check) | `1.81667` | — | — | — | — | `770,255` | `3.14` |
+| `baseline` (same-sampler `@500` check; `moe.throughput` `766.7k`, `59.33 GiB`) | `1.81667` | — | — | — | — | `770,255` | `3.14` |
 
-*(Per-domain breakdown at `@1500`: `Clean-CLB` leads `iHC` by **`-0.0091 BPB` on `stack_edu` code** (`1.0026` vs `1.0117`) and `-0.0006 BPB` on `rpj-proofpile-arxiv`, with `er_D = 3.55 / 4.0` vs `iHC`'s `1.70 / 4.0`. Full 53,686-update / 14.07B-token `d768-240tpp` run + 4 MoE-CORE milestones + final 15-task evaluation is now live on 8×H200.)*
+*(Moving from `v6/v10` to `v11` eliminated all 32 `MuonH` parameters / 128 synchronous NCCL collectives per step, lifting steady-state training throughput to **`628k–641k tok/s`** while improving `@1500` by `-0.0023 BPB` vs `v6a` and surpassing `#1 MoRE` at `@1000/@1500/@2000` with `max_grad_norm <= 0.64`.)*

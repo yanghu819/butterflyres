@@ -10,20 +10,36 @@ This document gives every command, cryptographic fingerprint, and public downloa
 
 ### Cryptographic Fingerprints (`nextt-reference-50b-v1`, `PyTorch 2.9.1+cu128`, `Triton 3.5.1`)
 
+**A. Frozen Audited 49.152B Formal Snapshot (Merged Upstream in [`Interactive-Active-AI/NextTransformer#137`](https://github.com/Interactive-Active-AI/NextTransformer/pull/137), commit `b86a2fc`):**
+
 | Field | Exact Value |
 |---|---|
 | `protocol_hash` | `f8cd1b56fe75a6cf1fcc76aaa9ddd15c0ed054268071b67739a677476fd291dc` |
 | `model_hash` | `ddc7f90ac183099d8bb8c053e16424afc25620db29ef6a9d59bf553c66cc249e` |
 | `method_source_hash` | `f632a58fe08e11586ea1c9b2382e5d335c672103ce3e615a36033ef9f84dcf91` |
 | `science_hash` | `526665f29884790a864af16385b25ede583334737f923c96a66a270a12920eff` |
-| `clean_clb/__init__.py` SHA-256 | `c2c48ae3973a91f2a6a92fe8f59c03a6e8b42c0b9ccb4db5979d426e5ce6d451` |
-| `clean_clb/kernels_s4.py` SHA-256 | `b6ec3279d8d275928c2e5d34e2e7bbb396aad4bc5287233881901ead7f24713c` |
-| `clean_clb/kernels_s8.py` SHA-256 | `d0502f745eb4d5c8133d3f17be5555e03dc83debfe6ac9eaf5a5813af7db8cbe` |
+| Frozen PR #137 `clean_clb/__init__.py` SHA-256 | `c2c48ae3973a91f2a6a92fe8f59c03a6e8b42c0b9ccb4db5979d426e5ce6d451` |
+| Frozen PR #137 `clean_clb/kernels_s4.py` SHA-256 | `b6ec3279d8d275928c2e5d34e2e7bbb396aad4bc5287233881901ead7f24713c` |
+| Frozen PR #137 `clean_clb/kernels_s8.py` SHA-256 | `d0502f745eb4d5c8133d3f17be5555e03dc83debfe6ac9eaf5a5813af7db8cbe` |
 | `clean_clb/method.json` SHA-256 | `6ea803cf58190ee25057d342b6ecfc9aa302b96548f4c146cdd4c1869b92dd79` |
 | `clean_clb/config.json` SHA-256 | `42d41eea62eae1420a707c980c097586ace7931d0866fbd1aa406946efe4d39e` |
 | Official Cost Audit | `4.711437 GFLOPs/tok` (`+0.8355% <= +1.0%`), `unknown = {}`, `admit_config` PASSED |
 | Official Cumulative Audit (`audit_run`) | `ok: true`, `problems: []`, `final_status: "matched"`, `budget_anomalies: 0` ([`audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json)) |
 | Final `checkpoint_00046875/model.pt` SHA-256 | `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386` (ModelScope commit `2abb8815`) |
+
+**B. Current `clean_clb/` (`v2.1`, adds `S=2`, `save_x_in`, `block_stride`, `upcycle_init`, `wrappers.py` & `torch.compile(fullgraph=True)` `custom_op`s):**
+
+| File in `butterflyres/clean_clb/` | Exact SHA-256 |
+|---|---|
+| `clean_clb/__init__.py` | `5e41f799db19fffcb03167420e5022bc49b4b6048974839c97f100541e41c584` |
+| `clean_clb/wrappers.py` | `28c303ad24e50041f4b8f4ef1b545185c9f3da7f597a43935a870fbbfa2c01c4` |
+| `clean_clb/kernels_s2.py` | `f9a57d830c344dedf5786cd30ca304613bb6d5308727563f6a766e453fe988a1` |
+| `clean_clb/kernels_s4.py` | `f13f319f068820b2b637a788798e463786320b081fbb795151f53196c30c418b` |
+| `clean_clb/kernels_s8.py` | `436a898097eeb8d3ae22779df16f4ea91f4c21f4573a27d55474ba908440a2bf` |
+| `clean_clb/method.json` | `6ea803cf58190ee25057d342b6ecfc9aa302b96548f4c146cdd4c1869b92dd79` |
+| `clean_clb/config.json` | `42d41eea62eae1420a707c980c097586ace7931d0866fbd1aa406946efe4d39e` |
+
+*(To verify the exact bit-for-bit frozen `method_source_hash` `f632a58f…` of the audited 49.152B run, check out upstream `Interactive-Active-AI/NextTransformer@main` (`>= b86a2fc`), which already contains the merged PR #137 snapshot. If overlaying the newer `v2.1` `clean_clb/` files onto `NextTransformer` for a new `--formal` run, re-run `python -m nexttransformer.protocol.calibrate --method clean_clb` so the cost record matches the updated `method_source_hash` — `v2.1` audits cleanly with `unknown = {}` at `4.711166 GFLOPs/tok`, `+0.8297%`.)*
 
 ### Install, Calibrate, Test & Train `Clean-CLB` on Official NextTransformer (`main @ a0fceef`)
 

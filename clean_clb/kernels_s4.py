@@ -34,6 +34,7 @@ def can_use_clb_triton(x: torch.Tensor, dh: int, streams: int, direct: bool = Fa
         HAS_TRITON
         and os.environ.get("CLB_TRITON", "1") != "0"
         and x.is_cuda
+        and x.dtype in (torch.bfloat16, torch.float16, torch.float32)
         and streams in (2, 4, 8)
         and dh in (32, 64)
         and x.device.type != "meta"
@@ -1420,7 +1421,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s4_direct_
         d_p0 = gp0_part.sum(dim=0).to(p_0.dtype)
         d_rc = grc_part.sum(dim=0).to(rc_next.dtype)
         d_w_geo = gwg_part.sum(dim=0).to(w_geo.dtype) if has_geo else torch.empty((0,), device=yc.device, dtype=yc.dtype)
-        return gx_in, gy, d_p0, d_rc, d_w_geo, dctrl_sem
+        return gx_in.view_as(x_hat_out), gy, d_p0, d_rc, d_w_geo, dctrl_sem
 
     @_clb_s4_direct_step_bwd_op.register_fake
     def _clb_s4_direct_step_bwd_fake(
@@ -1432,9 +1433,16 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s4_direct_
         B, T, G, _, Dh = x_hat_out.shape
         R = rc_next.shape[0]
         c_dim = 14 + 4 * R
-        d_wg = torch.empty_like(w_geo) if w_geo is not None else y.new_empty((0,))
+        d_wg = torch.empty_like(w_geo, memory_format=torch.contiguous_format) if w_geo is not None else y.new_empty((0,))
         d_sem = y.new_empty((B, T, G, c_dim)) if has_dyn else y.new_empty((0,))
-        return torch.empty_like(x_hat_out), torch.empty_like(y), torch.empty_like(p_0), torch.empty_like(rc_next), d_wg, d_sem
+        return (
+            torch.empty_like(x_hat_out, memory_format=torch.contiguous_format),
+            torch.empty_like(y, memory_format=torch.contiguous_format),
+            torch.empty_like(p_0, memory_format=torch.contiguous_format),
+            torch.empty_like(rc_next, memory_format=torch.contiguous_format),
+            d_wg,
+            d_sem,
+        )
 
     def _clb_s4_direct_setup(ctx, inputs, output):
         x_hat_in, scale_in, y, p_0, rc_next, w_geo, ctrl_sem, eps_pos, eps_neg, reverse_bf, use_y_fb, use_rot = inputs

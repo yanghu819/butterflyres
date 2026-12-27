@@ -10,6 +10,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SLOWRUN_ROOT="${SLOWRUN_ROOT:-$(dirname "$SCRIPT_DIR")}"
 cd "$SLOWRUN_ROOT"
 
+if [[ ! -f "$SCRIPT_DIR/cuda_kernels.py" ]]; then
+  echo "[ERROR] Missing $SCRIPT_DIR/cuda_kernels.py (from qlabs-eng/slowrun/tiny/cuda_kernels.py)." >&2
+  echo "        Run step 4 of benchmarks/H100_QUICKSTART.md first:" >&2
+  echo "        git clone --depth 1 https://github.com/qlabs-eng/slowrun.git /tmp/slowrun_upstream && cp /tmp/slowrun_upstream/tiny/cuda_kernels.py \"$SCRIPT_DIR/\"" >&2
+  exit 1
+fi
+
 export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-/dev/shm/inductor_slowrun_tiny_04m}"
 export TRITON_CACHE_DIR="${TRITON_CACHE_DIR:-/dev/shm/triton_cache}"
 export SLOWRUN_CKPT_ROOT="${SLOWRUN_CKPT_ROOT:-/dev/shm/slowrun_ckpts}"

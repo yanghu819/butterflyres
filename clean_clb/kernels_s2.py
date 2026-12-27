@@ -779,7 +779,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_
         d_p0 = gp0_part.sum(dim=0)
         d_rc = grc_part.sum(dim=0).to(rc_next.dtype)
         d_wg = gwg_part.sum(dim=0).to(w_geo.dtype) if has_geo else torch.empty((0,), device=yc.device, dtype=yc.dtype)
-        return gx_in, gy, d_p0, d_rc, d_wg, dctrl_sem
+        return gx_in.view_as(x_hat_out), gy, d_p0, d_rc, d_wg, dctrl_sem
 
     @_clb_s2_direct_step_bwd_op.register_fake
     def _clb_s2_direct_step_bwd_fake(
@@ -791,11 +791,15 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_
         B, T, G, _, Dh = x_hat_out.shape
         R = rc_next.shape[0]
         c_dim = 5 + 2 * R
-        d_wg = torch.empty_like(w_geo) if w_geo is not None else y.new_empty((0,))
+        d_wg = torch.empty_like(w_geo, memory_format=torch.contiguous_format) if w_geo is not None else y.new_empty((0,))
         d_sem = y.new_empty((B, T, G, c_dim)) if has_sem else y.new_empty((0,))
         return (
-            torch.empty_like(x_hat_out), torch.empty_like(y),
-            y.new_empty((G, 5), dtype=torch.float32), torch.empty_like(rc_next), d_wg, d_sem,
+            torch.empty_like(x_hat_out, memory_format=torch.contiguous_format),
+            torch.empty_like(y, memory_format=torch.contiguous_format),
+            y.new_empty((G, 5), dtype=torch.float32),
+            torch.empty_like(rc_next, memory_format=torch.contiguous_format),
+            d_wg,
+            d_sem,
         )
 
     def _clb_s2_direct_setup(ctx, inputs, output):

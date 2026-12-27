@@ -1,10 +1,10 @@
-"""ButterflyHydra: Deeper 27L SO(8) Butterfly Working Memory + Subspace N-gram Memory + Fused Triton Canon A-D.
+"""ButterflyHydra: Deeper 26L SO(8) Butterfly Working Memory + Subspace N-gram Memory + Fused Triton Canon A-D.
 
 Combines three orthogonal architectural improvements under the shared 49.152B iso-FLOPs budget:
   1. Depth-wise working memory: Exact 3-stage 12-angle SO(8) Givens butterfly over 8 grouped streams
      (G=24, Dh=64, rank=56) with uncaged adaLN-Zero role-specific Q/K/V read routers, match-routed
      orthogonal writes, symmetric unit W_c init, and fused single-warp Triton kernels.
-  2. Deeper reasoning trunk + subspace lexical memory: 27-layer full-attention trunk with causal hashed
+  2. Deeper reasoning trunk + subspace lexical memory: 26-layer full-attention trunk with causal hashed
      bigram/trigram lookup tables injected strictly into streams {4..7} (keeping streams {0..3} pure x0),
      so ReadRouter and stage-3 stride-4 Givens rotations dynamically mix pure-token vs lexical-memory
      subspaces at O(1) memory per layer with exact Step-0 identity (zero-initialized ngram_proj).

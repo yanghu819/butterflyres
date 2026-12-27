@@ -789,7 +789,7 @@
    "value": 0.36681399606217685
   }
  ],
- "url": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main//ssd/modelscope-cache/butterflyres_runs/clean_clb_formal_49b/audit_clean_clb.json",
+ "url": "https://github.com/Interactive-Active-AI/NextTransformer/blob/main/evidence/audits/clean_clb/audit_clean_clb.json",
  "source": "Run directory · cumulative audit",
  "protocol": "nextt-reference-50b-v1",
  "proof": {
@@ -1136,6 +1136,6 @@
   "step": 46875,
   "final": true,
   "accounting": "reference-aten-math-v2",
-  "source": "Cumulative audit · /ssd/modelscope-cache/butterflyres_runs/clean_clb_formal_49b/audit_clean_clb.json"
+  "source": "Cumulative audit · evidence/audits/clean_clb/audit_clean_clb.json"
  }
 }

@@ -172,6 +172,8 @@ class ButterflyO(nn.Module):
 
     def forward(self, y: torch.Tensor) -> torch.Tensor:
         """Rotate attention head outputs y of shape [..., H, Dh] or [..., H * Dh]."""
+        if self.mode == "weight":
+            raise RuntimeError("ButterflyO(mode='weight') expects forward_weight(c_proj.weight), not forward(y)")
         flat = (y.shape[-1] == self.n_head * self.head_dim) and (y.ndim < 2 or y.shape[-2] != self.n_head)
         if flat:
             orig_shape = y.shape
@@ -218,6 +220,8 @@ class ButterflyRoPE(nn.Module):
 
     def __init__(self, d_model: int, n_head: int, n_kv_head: int, head_dim: int, rank: int = 32):
         super().__init__()
+        if int(head_dim) < 4 or (int(head_dim) % 4) != 0:
+            raise ValueError(f"ButterflyRoPE requires head_dim divisible by 4, got {head_dim}")
         self.n_head = int(n_head)
         self.n_kv_head = int(n_kv_head)
         self.head_dim = int(head_dim)
@@ -251,7 +255,7 @@ class ButterflyRoPE(nn.Module):
             a_new = (c * a - s * b).to(t_in.dtype)
             b_new = (s * a + c * b).to(t_in.dtype)
             return torch.cat(
-                (t_in[..., :lo], a_new, t_in[..., hi : self.half + lo], b_new, t_in[..., self.half + hi :]),
+                (t_in[..., :lo], a_new, t_in[..., hi : self.half + lo], b_new),
                 dim=-1,
             )
 

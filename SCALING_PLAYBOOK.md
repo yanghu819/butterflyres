@@ -32,7 +32,7 @@ with:
 
 ### 2.2 Pure-Rational Cayley $\mathrm{SO}(S)$ & Unified Cayley Geometry $\phi(X, Y)$
 - **Zero transcendentals**: Every $2\times 2$ rotation uses the exact rational Cayley transform $(c, s) = \big(\frac{1 - t^2}{1 + t^2},\; \frac{2t}{1 + t^2}\big)$ ($c^2 + s^2 \equiv 1$ identically, zero `sin/cos`), and every energy/scale feature uses the **single bounded Cayley ratio** $\frac{a - b}{a + b} \in [-1, 1]$ (zero `log/exp/tanh`).
-- **Strictly Markovian (`0 x0` global skip)**: Dropping cross-depth $x_0$ skips eliminates cross-pipeline-stage activation forwarding and saves `4.5 GB` VRAM + `61 GB/micro` HBM traffic while improving `val_bpb` (`0.70531` vs `0.70639 @30k`).
+- **Strictly Markovian (`0 x0` global skip)**: Dropping cross-depth $x_0$ skips eliminates cross-pipeline-stage activation forwarding and saves `4.5 GB` VRAM + `61 GB/micro` HBM traffic while improving final audited 49.152B `val_bpb` (`0.652031` vs `0.652595` final / `0.654836` vs `0.655432` periodic `@46,875`).
 - **Why `SO(S)` + Closed-Loop Erasure Are Inseparable**: In strict `0 x0, 1-Role` ablations (`EXPERIMENTS.md` §7.2 Tables 2–3), closed-loop gating on `SimpleHC`/`iHC` (`+0.00161` worse) or isolated Damped `iHC` (`M10`, `+0.00233` worse) degrades without orthogonal transport, whereas coupling closed-loop erasure with $\mathrm{SO}(S)$ rotation delivers superlinear `1 + 1 > 2` gains (`M11`, `-0.00539` vs `M00`, `-0.01763` vs `SimpleHC` even at `G=1` scalar readout!).
 
 ---

@@ -1345,7 +1345,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s8_direct_
         )
         d_p0 = gp0_part.sum(dim=0).to(p_0.dtype)
         d_rc = grc_part.sum(dim=0).to(rc_next.dtype)
-        return gx_in, gy_step, d_p0, d_rc, d_sem, d_geo
+        return gx_in.view_as(x_hat_out), gy_step, d_p0, d_rc, d_sem, d_geo
 
     @_clb_s8_direct_step_bwd_op.register_fake
     def _clb_s8_direct_step_bwd_fake(
@@ -1355,9 +1355,16 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s8_direct_
         gx_out: Optional[torch.Tensor], du_out: torch.Tensor,
         eps_pos: float, eps_neg: float, reverse_bf: bool, use_rot: bool,
     ):
-        d_sem = torch.empty_like(ctrl_sem) if ctrl_sem is not None else y.new_empty((0,))
-        d_geo = torch.empty_like(ctrl_geo_g) if ctrl_geo_g is not None else y.new_empty((0,))
-        return torch.empty_like(x_hat_out), torch.empty_like(y), torch.empty_like(p_0), torch.empty_like(rc_next), d_sem, d_geo
+        d_sem = torch.empty_like(ctrl_sem, memory_format=torch.contiguous_format) if ctrl_sem is not None else y.new_empty((0,))
+        d_geo = torch.empty_like(ctrl_geo_g, memory_format=torch.contiguous_format) if ctrl_geo_g is not None else y.new_empty((0,))
+        return (
+            torch.empty_like(x_hat_out, memory_format=torch.contiguous_format),
+            torch.empty_like(y, memory_format=torch.contiguous_format),
+            torch.empty_like(p_0, memory_format=torch.contiguous_format),
+            torch.empty_like(rc_next, memory_format=torch.contiguous_format),
+            d_sem,
+            d_geo,
+        )
 
     def _clb_s8_direct_step_setup(ctx, inputs, output):
         x_hat_in, scale_in, y, p_0, rc_next, ctrl_sem, ctrl_geo_g, eps_pos, eps_neg, reverse_bf, use_rot = inputs

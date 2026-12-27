@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![NextTransformer Protocol](https://img.shields.io/badge/NextTransformer-nextt--reference--50b--v1-2ea44f)](https://github.com/Interactive-Active-AI/NextTransformer)
-[![Audit](https://img.shields.io/badge/audit__run-ok%3A%20true%20%7C%20matched-brightgreen)](results/butterfly_res_49b_formal/audit_butterfly_res.json)
+[![Audit](https://img.shields.io/badge/audit__run-ok%3A%20true%20%7C%20matched-brightgreen)](results/clean_clb_49b_formal/audit_clean_clb.json)
 [![Checkpoints: ModelScope](https://img.shields.io/badge/Checkpoints%20%26%20Logs-ModelScope-624aff)](https://modelscope.cn/models/torushy/butterflyres/files)
 
 **Authors:** [@yanghu819](https://github.com/yanghu819) · [@khazic](https://github.com/khazic)
@@ -71,10 +71,9 @@ Every file needed to verify the audit, inspect raw logs, reload the final checkp
 
 | Artifact | Public Location | Verification / Hash |
 |---|---|---|
-| **Upstream NextTransformer Proposal & PR** | [Issue #127](https://github.com/Interactive-Active-AI/NextTransformer/issues/127) · [**PR #128 (MERGED)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) | `yanghu819/NextTransformer@butterfly-res` (frozen `5dcdbe9` · PR tip `9ed677b`) |
-| **Final Checkpoint (`step 46,875`)** | [ModelScope `checkpoint_00046875/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/checkpoint_00046875/`) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · Commit `58ef70b7…` |
-| **Full Logs, 189 Vals & 6 COREs** | [ModelScope `meta/`](https://modelscope.cn/models/torushy/butterflyres/files) (`runs/butterfly_res_49b_formal/meta/`) | Direct [`run_status.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/meta/run_status.json) · [`complete.json`](https://modelscope.cn/models/torushy/butterflyres/resolve/master/runs/butterfly_res_49b_formal/checkpoint_00046875/complete.json) |
-| **Cumulative Audit & Run Record** | [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `audit_butterfly_res.json` (`ok: true`) · `butterfly_res.json` |
+| **Upstream NextTransformer PRs (MERGED)** | [**PR #137 (`clean_clb`, MERGED)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/137) · [**PR #128 (`butterfly_res`, MERGED)**](https://github.com/Interactive-Active-AI/NextTransformer/pull/128) | `clean_clb`: `b86a2fc` · `butterfly_res`: `5dcdbe9` / `9ed677b` |
+| **Audited `Clean-CLB` Final Ckpt (`step 46,875`)** | [ModelScope `runs/clean_clb_formal_49b/`](https://modelscope.cn/models/torushy/butterflyres/files) · [`results/clean_clb_49b_formal/`](results/clean_clb_49b_formal/) | `model.pt` SHA-256 `08bcf1ba9f468cc2741fd34ba70dd30e65e7e78ea0940abff0319fa5245d5386` · `audit_clean_clb.json` (`ok: true`) |
+| **Audited `ButterflyRes` v1 Final Ckpt (`step 46,875`)** | [ModelScope `runs/butterfly_res_49b_formal/`](https://modelscope.cn/models/torushy/butterflyres/files) · [`results/butterfly_res_49b_formal/`](results/butterfly_res_49b_formal/) | `model.pt` (`4.11 GB`) SHA-256 `e7f2592418d5f9524d95b51a944cf4ca3e01821242ab997c98f38547f92a06ca` · `audit_butterfly_res.json` (`ok: true`) |
 | **External Benchmark Logs & Manifest** | [ModelScope `benchmarks/logs/`](https://modelscope.cn/models/torushy/butterflyres/files) · [`benchmarks/README.md`](benchmarks/README.md) | All verified Track 1 (`n=16`), Track 2 (`n=5`), Slowrun Tiny (`04m/04n/04l`), Slowrun 1h (`05av/05am`) & SWE-PreTrain logs |
 | **Step-by-Step Repro Guide** | [`REPRODUCE.md`](REPRODUCE.md) · [`benchmarks/H100_QUICKSTART.md`](benchmarks/H100_QUICKSTART.md) | NextTransformer `--formal` repro + turnkey 8×H100 SXM 80GB playbook |
 
@@ -106,11 +105,10 @@ butterflyres/
 │   ├── kernels_s8.py                 # Single-warp Cayley SO(8) Triton kernels + CHUNK_T hoisting + custom_op (fullgraph=True)
 │   ├── method.json                   # Plugin manifest (streams=8, groups=24, rank_h=64, eps=(0.12, 0.68), anchor=2)
 │   └── config.json                   # Calibrated official v2_grid formal config (+0.8355% FLOPs, unknown={})
-├── moe_plugin/                       # Official NextTransformer MoE track plugin (zero moe/optim.py edits, +0.915% FLOPs)
-│   ├── clean_clb/                    # Drop-in moe/methods/clean_clb/ (v6 pure-rational 65k-bounded SO(4), 0.790x baseline)
-│   ├── throughput_d768_clean_clb_v6.json # Official 8xH200 moe.throughput record (faster than iHC & +19.8% vs #1 MoRE)
-│   ├── verify_cuda_parity.py         # 16/16 Triton primitive + 2L full-MoE CUDA parity & Step-0 identity gate
-│   └── README.md                     # Drop-in installation, calibration & reproduction guide
+├── moe_plugin/                       # Official NextTransformer MoE track plugin (v11: 0 MuonH collectives, +0.880% FLOPs)
+│   ├── clean_clb/                    # Drop-in moe/methods/clean_clb/ (3-equation pure-rational SO(4), coalesced Triton v4)
+│   ├── verify_cuda_parity.py         # 24/24 Triton primitive + 2L full-MoE CUDA parity, Step-0 identity & 0-MuonH gate
+│   └── README.md                     # Drop-in installation, calibration, verification & 2k-step results
 ├── butterfly_res/                    # Audited #1 NextTransformer PR #128 plugin + standalone Tier-2 modules
 │   ├── __init__.py                   # ButterflySublayer, ButterflyReadout, ButterflyResModel (232 lines)
 │   ├── kernels.py                    # Fused single-warp Triton kernels + exact pure-PyTorch fallback
@@ -120,10 +118,10 @@ butterflyres/
 ├── benchmarks/                       # External benchmarks + GB300/MoE 5-min CUDA micro-benchmark (bench_clean_clb_gb300.py)
 ├── tests/                            # CPU CI + CUDA 6-Gate parity + GB300/ButterflyO/upcycling verification (test_gb300_suite.py)
 ├── calibration/                      # Official reference-aten-math-v2 cost proofs (clean_clb-2026-12-22, butterfly_res, butterfly_hydra)
-├── results/butterfly_res_49b_formal/ # Official audit_run & export_run JSON records
+├── results/                          # Official audit_run & export_run JSON records (clean_clb_49b_formal/, butterfly_res_49b_formal/)
 ├── experiments/butterfly_hydra/      # Orthogonal n-gram + Canon follow-up (32k CORE #4 = 33.10%, ModelScope b026b74c)
 ├── REPRODUCE.md                      # End-to-end reproduction & cryptographic verification guide (Clean-CLB & butterfly_res)
-├── EXPERIMENTS.md                    # Complete verified experiment, iHC/mHC/2x2 ablation & live 49.152B log
+├── EXPERIMENTS.md                    # Complete verified experiment, iHC/mHC/2x2 ablation, 49.152B & MoE v11 log
 └── SCALING_PLAYBOOK.md               # Clean-CLB 1T–10T / 7B–70B–MoE stability, reversible Triton & distributed spec
 ```
 
@@ -170,14 +168,17 @@ Our next-generation successor **[`clean_clb/`](clean_clb/)** distills multi-stre
 
 *(Replacing the nonlinear controller MLP with a **purely linear** bottleneck `ctrl_act="linear"` scores `0.98257` vs `0.98247` — refuting any nonlinear-MLP capacity confound! Full 48-run ablation metrics archived on ModelScope under `experiments/clean_clb_ablations/`, commit `e6318d57`.)*
 
-### Live Official 49.152B `--formal` Run (`clean_clb`, `step 30,090 / 46,875` = `64.2%`, In Progress)
+### Audited Official 49.152B `--formal` Result (`clean_clb`, PR #137 MERGED — `ok: true`, `#1` Overall BPB)
 
-- **100% Unbroken `#1` `val_bpb` Across All 53 Models (`250 → 30,000`)**:
-  - `step 8,000`: **`0.764053`** (`-0.00066` vs `#1 v1 0.764715`, `-0.00664` vs `hydra`, `-0.01160` vs `simplehc`, `-0.01844` vs `dense_full`) · **CORE #1 = `23.42%`** (`checkpoint_00008000` on ModelScope `7629aa55`).
-  - `step 16,000`: **`0.748562`** (`-0.00083` vs `#1 v1 0.749389`, `-0.00785` vs `hydra`, `-0.01315` vs `simplehc`, `-0.02116` vs `dense_full`) · **CORE #2 = `24.74%`** (`+0.17 pp` vs `hydra`, `checkpoint_00016000` on ModelScope `f1adc34e`).
-  - `step 24,000`: **`0.724449`** (`-0.00051` vs `#1 v1 0.724958`, `-0.00723` vs `hydra`, `-0.01239` vs `simplehc`, `-0.01966` vs `dense_full`) · **CORE #3 = `28.02%`** (non-BoolQ `29.43%`, beats `ngram_canon`, `mhc`, `msar`, `attnres`, `dense_full`; `checkpoint_00024000` on ModelScope `b829757a`).
-  - `step 30,000`: **`0.705308`** (**`-0.00108` vs `#1 v1 0.706388`** — lead widening past `-0.001`!).
-- **1T-Scale Stability Record**: Across `30,090` steps (`31.55B` tokens), **`max_grad_norm(500+) = 0.4961`** (`28×` quieter than `#1 v1`'s `13.76`, current `0.0721`), steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.4 GB` VRAM** (`-7.0 GB` vs `v1`).
+- **100% Unbroken `#1` `val_bpb` Across All 54 Models (`step 250 → 46,875`)**:
+  - `step 8,000`: **`0.764053`** (`-0.00066` vs `v1`) · **CORE #1 = `23.42%`**
+  - `step 16,000`: **`0.748562`** (`-0.00083` vs `v1`) · **CORE #2 = `24.74%`** (`+0.17 pp` vs `hydra`)
+  - `step 24,000`: **`0.724449`** (`-0.00051` vs `v1`) · **CORE #3 = `28.02%`**
+  - `step 32,000`: **`0.698752`** (`-0.00061` vs `v1`) · **CORE #4 = `30.75%`**
+  - `step 40,000`: **`0.673280`** (`-0.00078` vs `v1`) · **CORE #5 = `34.69%`**
+  - **Final (`step 46,875`)**: Periodic **`0.654836`** (`-0.00060` vs `v1`, `-0.01234` vs `dense_full`), Independent Final BPB **`0.652031`** (`-0.00056` vs `v1`, `-0.01243` vs `dense_full`), **CORE #6 = `36.68%`** (`6-ckpt mean = 29.72%`).
+- **1T-Scale Stability & Efficiency Record**: Across all `46,875` steps (`49.152B` tokens, single uninterrupted segment, [`audit_clean_clb.json`](results/clean_clb_49b_formal/audit_clean_clb.json)), **`max_grad_norm(500+) = 0.4961`** (`28×` quieter than `#1 v1`'s `13.76`, zero spikes), steady-state **`344.1k tok/s`** (`+20.3%` vs `v1`), **`66.4 GB` VRAM** (`-7.0 GB` vs `v1`).
+- **Official MoE Track Plugin (`moe_plugin/clean_clb/`, `v11`)**: `0` `MuonH` collectives, `+0.8804%` (`d768-240tpp`) / `+0.8924%` (`d1024-240tpp`) calibrated FLOPs with full `expert_width` intact; beats official `#1 MoRE` at `@1000/@1500/@2000` (`1.07773` vs `1.07791`, `594–641k tok/s`). See [`moe_plugin/README.md`](moe_plugin/README.md).
 - **Orthogonal Milestone (`butterfly_hydra`)**: [`experiments/butterfly_hydra/`](experiments/butterfly_hydra/) combines `ButterflyRes` $\mathrm{SO}(8)$ with subspace n-gram memory + Canon A–D (`26L / FFN 4736`, `+0.420%` FLOPs) — at CORE #4 (`step 32,000`): `val_bpb = 0.694499`, `CORE-22 = 33.10%` (`+0.84 pp` vs `#1` `butterfly_res`), backed up on ModelScope (`b026b74c`).
 
 ---

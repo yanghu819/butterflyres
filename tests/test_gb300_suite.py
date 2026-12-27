@@ -89,6 +89,14 @@ def test_butterfly_o_exact_so_h_and_fold():
         fold_err = (out_act.detach() - out_folded).abs().max().item()
         assert fold_err < 1e-5, f"H={H} fold_err={fold_err}"
 
+    # 6. Guardrail: weight-mode ButterflyO refuses forward(y) to prevent silent mode misuse
+    bfo_wt = ButterflyO(n_head=8, head_dim=16, mode="weight")
+    try:
+        bfo_wt(torch.randn(1, 2, 8, 16))
+        raise AssertionError("Expected RuntimeError when calling forward() on ButterflyO(mode='weight')")
+    except RuntimeError:
+        pass
+
 
 def test_butterfly_rope_gqa():
     mods = _load_modules()
@@ -112,6 +120,14 @@ def test_butterfly_rope_gqa():
     tk = torch.randn_like(k1)
     ((q1 * tq).mean() + (k1 * tk).mean()).backward()
     assert rope.w_out.weight.grad.abs().max().item() > 1e-5
+
+    # Guardrail: head_dim must be >= 4 and divisible by 4
+    for bad_dh in (2, 6):
+        try:
+            ButterflyRoPE(d_model=64, n_head=4, n_kv_head=2, head_dim=bad_dh, rank=8)
+            raise AssertionError(f"Expected ValueError for head_dim={bad_dh}")
+        except ValueError:
+            pass
 
 
 def test_s2_reference_math_and_gradcheck():
@@ -313,6 +329,46 @@ def test_standalone_wrappers_and_param_routing():
         assert not is_clean_clb_param("backbone.weight")
         assert is_clean_clb_param("step.router.W_2") and is_clean_clb_param("step.router.W_geo")
 
+    # Guardrail: invalid stream counts raise ValueError immediately
+    for bad_s in (1, 3, 16):
+        try:
+            CleanCLBSeed(D, streams=bad_s, dh=64)
+            raise AssertionError(f"Expected ValueError for CleanCLBSeed(streams={bad_s})")
+        except ValueError:
+            pass
+        try:
+            CleanCLBStep(D, n_layer=12, layer_idx=0, streams=bad_s, dh=64)
+            raise AssertionError(f"Expected ValueError for CleanCLBStep(streams={bad_s})")
+        except ValueError:
+            pass
+
+    # Verify exact wrappers.py quickstart constructor signature works end-to-end
+    qs_seed = CleanCLBSeed(width=D, streams=4, dh=64, attn_roles=1)
+    qs_step = CleanCLBStep(width=D, n_layer=4, layer_idx=0, streams=4, dh=64, n_roles_out=1, rank_h=32, use_wphi=False, upcycle_init=False)
+    x_qs = torch.randn(B, T, D)
+    xh_qs, sc_qs, u_qs = qs_seed(x_qs)
+    xh_qs, sc_qs, u_qs = qs_step(xh_qs, sc_qs, torch.randn_like(u_qs), F.rms_norm(u_qs, (D,), eps=1e-6))
+    assert u_qs.shape == (B, T, D) and torch.isfinite(u_qs).all()
+
+
+def test_cuda_float64_reference_fallback():
+    """Verify CUDA float64 tensors cleanly fall back to FP64 reference instead of entering FP16 Triton kernels."""
+    if not torch.cuda.is_available():
+        return
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from clean_clb.kernels_s4 import can_use_clb_triton
+    from clean_clb.wrappers import CleanCLBSeed, CleanCLBStep
+
+    x64 = torch.randn(1, 4, 128, device="cuda", dtype=torch.float64)
+    assert not can_use_clb_triton(x64, 64, 4, direct=True)
+    seed = CleanCLBSeed(128, streams=4, dh=64).to(device="cuda", dtype=torch.float64)
+    step = CleanCLBStep(128, n_layer=4, layer_idx=0, streams=4, dh=64, rank_h=16).to(device="cuda", dtype=torch.float64)
+    xh, sc, u = seed(x64)
+    assert sc is None and u.dtype == torch.float64
+    xh, sc, u2 = step(xh, sc, torch.randn_like(u), F.rms_norm(u, (128,), eps=1e-6))
+    assert sc is None and u2.dtype == torch.float64 and torch.isfinite(u2).all()
+
 
 def test_cuda_fullgraph_compile_direct():
     """Verify ZERO torch.compile graph breaks (fullgraph=True) + exact FWD/BWD parity for S in {2, 4, 8}."""
@@ -386,4 +442,5 @@ if __name__ == "__main__":
     if torch.cuda.is_available():
         test_cuda_direct_vs_reversible_vs_ref()
         test_cuda_fullgraph_compile_direct()
+        test_cuda_float64_reference_fallback()
         print("CUDA_GB300_DIRECT_PARITY_ALL_PASSED")

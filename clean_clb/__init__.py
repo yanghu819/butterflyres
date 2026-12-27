@@ -620,10 +620,11 @@ class CleanCLBModel(ReferenceLM):
             and _len_torch_dispatch_stack() == 0
             and os.environ.get("CLB_TRITON", "1") != "0"
         )
+        acc_dt = torch.float64 if x0.dtype == torch.float64 else torch.float32
         x0g_ref = x0.view(B, T, G, Dh)
-        X = x0g_ref.unsqueeze(3).expand(B, T, G, S, Dh).float()
-        rc0f = seed_head.R_c0.float()
-        u0_list = [(rc0f[ri].sum(dim=-2)[None, None, :, :] * x0g_ref.float()).to(x0.dtype) for ri in range(self.attn_roles)]
+        X = x0g_ref.unsqueeze(3).expand(B, T, G, S, Dh).to(acc_dt)
+        rc0f = seed_head.R_c0.to(acc_dt)
+        u0_list = [(rc0f[ri].sum(dim=-2)[None, None, :, :] * x0g_ref.to(acc_dt)).to(x0.dtype) for ri in range(self.attn_roles)]
         u_cur = self._unpack_u(torch.stack(u0_list, dim=0), self.attn_roles, B, T, D)
 
         for s in range(n_sub):
