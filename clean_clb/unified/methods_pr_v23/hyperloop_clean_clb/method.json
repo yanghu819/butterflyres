@@ -1,0 +1,33 @@
+{
+  "name": "hyperloop_clean_clb",
+  "family": "looped",
+  "title": "Clean-CLB S=4 on Looped Hyperloop (Closed-Loop Cayley SO(4) Residual across Recurrent Loops)",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "attn_roles": 3,
+    "begin_layers": 6,
+    "dh": 64,
+    "end_layers": 6,
+    "full_stream_enc": 1,
+    "loops": 3,
+    "rank_h": 24
+  },
+  "debug_options": {
+    "attn_roles": 3,
+    "begin_layers": 1,
+    "dh": 16,
+    "end_layers": 1,
+    "full_stream_enc": 1,
+    "loops": 2,
+    "rank_h": 8
+  },
+  "shell": {
+    "layers": 16,
+    "mlp_width": 6016,
+    "window_pattern": "SSSL"
+  },
+  "layer_multiple": 4
+}

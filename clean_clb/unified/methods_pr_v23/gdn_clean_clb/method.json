@@ -1,0 +1,29 @@
+{
+  "name": "gdn_clean_clb",
+  "family": "hybrid",
+  "title": "Clean-CLB S=4 on Hybrid GDN+MHA (Closed-Loop Cayley SO(4) Orthogonal Multi-Stream Residual)",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "attn_roles": 3,
+    "dh": 64,
+    "full_stream_enc": 1,
+    "hybrid_period": 4,
+    "rank_h": 24
+  },
+  "debug_options": {
+    "attn_roles": 3,
+    "dh": 16,
+    "full_stream_enc": 1,
+    "hybrid_period": 2,
+    "rank_h": 8
+  },
+  "shell": {
+    "layers": 24,
+    "mlp_width": 5504,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 4
+}

@@ -1,0 +1,26 @@
+{
+  "name": "clean_clb_v13",
+  "title": "Clean-CLB v13: Zero-RNG-Pollution Scale-Free 1-Kernel Pure-Residual MIMO Bus (SO(4) + Asymmetric Carry + 14+W Invariants + Walsh-Hadamard R=3)",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "streams": 4,
+    "dh": 64,
+    "rank_h": 38,
+    "alpha_ctrl": 0.125,
+    "eps_pos": 0.08,
+    "eps_neg": 0.40,
+    "ball_m": 3.0,
+    "rc_init_span": 0.05,
+    "dual_moe_write": 1,
+    "w_lock_mode": "v7_linear"
+  },
+  "debug_options": {
+    "streams": 4,
+    "dh": 16,
+    "rank_h": 8
+  },
+  "calibrate": "shared_expert_width"
+}

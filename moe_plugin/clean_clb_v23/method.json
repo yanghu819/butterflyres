@@ -1,0 +1,24 @@
+{
+  "name": "clean_clb_v23",
+  "title": "Clean-CLB v23: Canonical Zero-Copy Walsh-Hadamard 4-Stream xh Probe + Isotropic 1/K_h Disjoint-Cat Pure-Residual MIMO Bus",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "streams": 4,
+    "dh": 64,
+    "rank_h": 16,
+    "alpha_ctrl": 0.125,
+    "eps_pos": 0.08,
+    "eps_neg": 0.40,
+    "dual_moe_write": 1,
+    "full_stream_enc": 1
+  },
+  "debug_options": {
+    "streams": 4,
+    "dh": 16,
+    "rank_h": 8
+  },
+  "calibrate": "shared_expert_width"
+}

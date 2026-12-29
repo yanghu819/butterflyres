@@ -1,0 +1,27 @@
+{
+  "name": "clean_clb_s4",
+  "family": "residual",
+  "title": "Clean-CLB S=4 (Closed-Loop Cayley SO(4) Orthogonal Multi-Stream Residual)",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "attn_roles": 3,
+    "dh": 64,
+    "full_stream_enc": 0,
+    "rank_h": 56
+  },
+  "debug_options": {
+    "attn_roles": 3,
+    "dh": 16,
+    "full_stream_enc": 0,
+    "rank_h": 8
+  },
+  "shell": {
+    "layers": 23,
+    "mlp_width": 6016,
+    "window_pattern": "L"
+  },
+  "layer_multiple": 1
+}
