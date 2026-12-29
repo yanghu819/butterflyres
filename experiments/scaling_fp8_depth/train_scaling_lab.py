@@ -145,7 +145,7 @@ class AttnBranch(nn.Module):
         self.k_proj = nn.Linear(d, n_kv_head * self.head_dim, bias=False)
         self.v_proj = nn.Linear(d, n_kv_head * self.head_dim, bias=False)
         self.o_proj = nn.Linear(d, d, bias=False)
-        self.bf_o = ButterflyO(n_head, self.head_dim, theta_scale=4.0) if use_bfo else None
+        self.bf_o = ButterflyO(n_head, self.head_dim) if use_bfo else None
         self.bf_rope = ButterflyRoPE(d, n_head, n_kv_head, self.head_dim, rank=32) if use_bf_rope else None
         self._last_pre_oproj_outlier: float = 0.0
 

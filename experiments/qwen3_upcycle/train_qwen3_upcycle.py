@@ -71,10 +71,11 @@ class WrappedOProj(nn.Module):
     def __init__(self, o_proj: nn.Linear, n_head: int, head_dim: int):
         super().__init__()
         self.o_proj = o_proj
-        self.bf_o = ButterflyO(n_head=n_head, head_dim=head_dim, use_cayley=True, theta_scale=10.0)
+        self.bf_o = ButterflyO(n_head=n_head, head_dim=head_dim, use_cayley=True)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.o_proj(self.bf_o(x))
+        heads = x.unflatten(-1, (self.bf_o.n_head, self.bf_o.head_dim))
+        return self.o_proj(self.bf_o(heads).flatten(-2))
 
 
 class Qwen3LayerWrap(nn.Module):
@@ -125,8 +126,15 @@ class Qwen3LayerWrap(nn.Module):
             from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
             q, k = apply_rotary_pos_emb(q, k, cos, sin)
             q_r, k_r = self.bf_rope(q.transpose(1, 2), k.transpose(1, 2), u_norm)
+            k_r = k_r.transpose(1, 2)
+            if past_key_values is not None:
+                # Cache the rotated keys so previous positions keep their original token rotations.
+                k_r, v = past_key_values.update(k_r, v, attn.layer_idx)
+            # An incremental query can attend to the entire prefix. A causal
+            # one-row SDPA mask would expose only the first key.
             y_a = F.scaled_dot_product_attention(
-                q_r.transpose(1, 2), k_r.transpose(1, 2), v, is_causal=True, enable_gqa=True
+                q_r.transpose(1, 2), k_r, v, attn_mask=attention_mask,
+                is_causal=attention_mask is None and T > 1, enable_gqa=True,
             ).transpose(1, 2).reshape(B, T, -1)
             y_a = attn.o_proj(y_a)
             h_mid = u + y_a
