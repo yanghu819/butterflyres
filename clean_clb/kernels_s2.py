@@ -20,7 +20,7 @@ from .kernels_s4 import HAS_TRITON, S_REF, _pick_bwd_chunk, carry_gamma_ref
 if HAS_TRITON:
     import triton
     import triton.language as tl
-    from .kernels_s4 import _clb_seed_bwd_kernel, _clb_seed_fwd_kernel
+    from .kernels_s4 import _clb_seed_bwd_kernel, _clb_seed_fwd_kernel, _control_value, _use_gather
 
 
 # ------------------------------------------------------------------
@@ -154,22 +154,25 @@ if HAS_TRITON:
         EPS_POS: tl.constexpr, EPS_NEG: tl.constexpr,
         HAS_SEM: tl.constexpr, HAS_GEO: tl.constexpr,
         USE_Y_FB: tl.constexpr, USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
+        GATHER: tl.constexpr = False,
+        NARROW: tl.constexpr = False,
     ):
         """v2 Register-Hoisted CHUNK_T-Tiled S=2 Forward Kernel."""
+        index_type: tl.constexpr = tl.int32 if NARROW else tl.int64
         pid = tl.program_id(0)
-        g = pid % G
-        g64 = g.to(tl.int64)
+        g = (pid % G).to(index_type)
         chunk_id = pid // G
-        t_start = chunk_id.to(tl.int64) * CHUNK_T
-        t_end = tl.minimum(t_start + CHUNK_T, BT)
+        t_start = chunk_id.to(index_type) * CHUNK_T
+        t_end = tl.minimum(t_start + CHUNK_T, BT.to(index_type))
+        role_stride = BT_GDH.to(index_type)
 
         d = tl.arange(0, DH)
         c_idx = tl.arange(0, C_PAD)
         c_mask = c_idx < C_DIM
         gnd = G * (2 * DH)
-        rc_g = g64 * (2 * DH)
-        wb = g64 * (7 * C_DIM)
-        pb = g64 * 5
+        rc_g = g * (2 * DH)
+        wb = g * (7 * C_DIM)
+        pb = g * 5
 
         p0_vec = tl.load(P0 + pb + c_idx, mask=(c_idx < 5), other=0.0, eviction_policy="evict_last").to(tl.float32)
         rc0_0 = tl.load(Rc_NEXT + 0 * gnd + rc_g + 0 * DH + d, eviction_policy="evict_last").to(tl.float32)
@@ -190,7 +193,7 @@ if HAS_TRITON:
             wg6 = tl.load(W_GEO + wb + 6 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
 
         for t_idx in range(t_start, t_end):
-            bg = t_idx * G + g64
+            bg = t_idx * G + g
             xb = bg * (2 * DH)
             db = bg * DH
             cb = bg * C_DIM
@@ -226,11 +229,11 @@ if HAS_TRITON:
             tot = ctrl + p0_vec
             tl.store(CTRL_OUT + cb + c_idx, tot.to(tl.float16), mask=c_mask)
 
-            raw_t = tl.sum(tl.where(c_idx == 0, tot, 0.0), axis=0)
-            u0 = tl.sum(tl.where(c_idx == 1, tot, 0.0), axis=0)
-            u1 = tl.sum(tl.where(c_idx == 2, tot, 0.0), axis=0)
-            w0 = tl.sum(tl.where(c_idx == 3, tot, 0.0), axis=0)
-            w1 = tl.sum(tl.where(c_idx == 4, tot, 0.0), axis=0)
+            raw_t = _control_value(tot, c_idx, 0, GATHER)
+            u0 = _control_value(tot, c_idx, 1, GATHER)
+            u1 = _control_value(tot, c_idx, 2, GATHER)
+            w0 = _control_value(tot, c_idx, 3, GATHER)
+            w1 = _control_value(tot, c_idx, 4, GATHER)
 
             x0 = xh0 * s_in
             x1 = xh1 * s_in
@@ -247,16 +250,16 @@ if HAS_TRITON:
             tl.store(X_HAT_OUT + xb + 0 * DH + d, (n0 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
             tl.store(X_HAT_OUT + xb + 1 * DH + d, (n1 * inv_o).to(X_HAT_OUT.dtype.element_ty), eviction_policy="evict_first")
 
-            dr00 = tl.sum(tl.where(c_idx == 5, tot, 0.0), axis=0)
-            dr01 = tl.sum(tl.where(c_idx == 6, tot, 0.0), axis=0)
-            tl.store(U_OUT + 0 * BT_GDH + db + d, ((rc0_0 + dr00) * n0 + (rc0_1 + dr01) * n1).to(U_OUT.dtype.element_ty))
+            dr00 = _control_value(tot, c_idx, 5, GATHER)
+            dr01 = _control_value(tot, c_idx, 6, GATHER)
+            tl.store(U_OUT + 0 * role_stride + db + d, ((rc0_0 + dr00) * n0 + (rc0_1 + dr01) * n1).to(U_OUT.dtype.element_ty))
             if R == 3:
-                dr10 = tl.sum(tl.where(c_idx == 7, tot, 0.0), axis=0)
-                dr11 = tl.sum(tl.where(c_idx == 8, tot, 0.0), axis=0)
-                tl.store(U_OUT + 1 * BT_GDH + db + d, ((rc1_0 + dr10) * n0 + (rc1_1 + dr11) * n1).to(U_OUT.dtype.element_ty))
-                dr20 = tl.sum(tl.where(c_idx == 9, tot, 0.0), axis=0)
-                dr21 = tl.sum(tl.where(c_idx == 10, tot, 0.0), axis=0)
-                tl.store(U_OUT + 2 * BT_GDH + db + d, ((rc2_0 + dr20) * n0 + (rc2_1 + dr21) * n1).to(U_OUT.dtype.element_ty))
+                dr10 = _control_value(tot, c_idx, 7, GATHER)
+                dr11 = _control_value(tot, c_idx, 8, GATHER)
+                tl.store(U_OUT + 1 * role_stride + db + d, ((rc1_0 + dr10) * n0 + (rc1_1 + dr11) * n1).to(U_OUT.dtype.element_ty))
+                dr20 = _control_value(tot, c_idx, 9, GATHER)
+                dr21 = _control_value(tot, c_idx, 10, GATHER)
+                tl.store(U_OUT + 2 * role_stride + db + d, ((rc2_0 + dr20) * n0 + (rc2_1 + dr21) * n1).to(U_OUT.dtype.element_ty))
 
     @triton.jit
     def _clb_s2_step_bwd_kernel(
@@ -271,23 +274,25 @@ if HAS_TRITON:
         HAS_GX_OUT: tl.constexpr, HAS_SEM: tl.constexpr, HAS_GEO: tl.constexpr,
         USE_Y_FB: tl.constexpr, USE_ROT: tl.constexpr, USE_DAMP: tl.constexpr,
         WRITE_REC: tl.constexpr,
+        GATHER: tl.constexpr = False,
+        NARROW: tl.constexpr = False,
     ):
         """v2 Register-Hoisted S=2 Backward Kernel (eliminates DCTRL_G, FEAT_G & bmm)."""
+        index_type: tl.constexpr = tl.int32 if NARROW else tl.int64
         pid = tl.program_id(0)
-        g = pid % G
-        g64 = g.to(tl.int64)
-        chunk_id = pid // G
-        chunk64 = chunk_id.to(tl.int64)
-        t_start = chunk64 * CHUNK_T
-        t_end = tl.minimum(t_start + CHUNK_T, BT)
+        g = (pid % G).to(index_type)
+        chunk_id = (pid // G).to(index_type)
+        t_start = chunk_id * CHUNK_T
+        t_end = tl.minimum(t_start + CHUNK_T, BT.to(index_type))
+        role_stride = BT_GDH.to(index_type)
 
         d = tl.arange(0, DH)
         c_idx = tl.arange(0, C_PAD)
         c_mask = c_idx < C_DIM
         gnd = G * (2 * DH)
-        rc_g = g64 * (2 * DH)
-        wb = g64 * (7 * C_DIM)
-        pb = g64 * 5
+        rc_g = g * (2 * DH)
+        wb = g * (7 * C_DIM)
+        pb = g * 5
 
         rc0_0 = tl.load(Rc_NEXT + 0 * gnd + rc_g + 0 * DH + d, eviction_policy="evict_last").to(tl.float32)
         rc0_1 = tl.load(Rc_NEXT + 0 * gnd + rc_g + 1 * DH + d, eviction_policy="evict_last").to(tl.float32)
@@ -303,20 +308,26 @@ if HAS_TRITON:
 
         gp0_acc = tl.zeros((C_PAD,), dtype=tl.float32)
         if HAS_GEO:
-            wg0 = tl.load(W_GEO + wb + 0 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg1 = tl.load(W_GEO + wb + 1 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg2 = tl.load(W_GEO + wb + 2 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg3 = tl.load(W_GEO + wb + 3 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg4 = tl.load(W_GEO + wb + 4 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg5 = tl.load(W_GEO + wb + 5 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
-            wg6 = tl.load(W_GEO + wb + 6 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+            if GATHER:
+                # Pad the 7x7 geometric projection locally. The last row and column contribute zero.
+                row = tl.arange(0, 8)[:, None]
+                col = tl.arange(0, 8)[None, :]
+                wmat = tl.load(W_GEO + wb + row * C_DIM + col, mask=(row < 7) & (col < C_DIM), other=0.0).to(tl.float32)
+            else:
+                wg0 = tl.load(W_GEO + wb + 0 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg1 = tl.load(W_GEO + wb + 1 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg2 = tl.load(W_GEO + wb + 2 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg3 = tl.load(W_GEO + wb + 3 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg4 = tl.load(W_GEO + wb + 4 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg5 = tl.load(W_GEO + wb + 5 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
+                wg6 = tl.load(W_GEO + wb + 6 * C_DIM + c_idx, mask=c_mask, other=0.0, eviction_policy="evict_last").to(tl.float32)
             gwg0 = tl.zeros((C_PAD,), dtype=tl.float32); gwg1 = tl.zeros((C_PAD,), dtype=tl.float32)
             gwg2 = tl.zeros((C_PAD,), dtype=tl.float32); gwg3 = tl.zeros((C_PAD,), dtype=tl.float32)
             gwg4 = tl.zeros((C_PAD,), dtype=tl.float32); gwg5 = tl.zeros((C_PAD,), dtype=tl.float32)
             gwg6 = tl.zeros((C_PAD,), dtype=tl.float32)
 
         for t_idx in range(t_start, t_end):
-            bg = t_idx * G + g64
+            bg = t_idx * G + g
             xb = bg * (2 * DH)
             db = bg * DH
             cb = bg * C_DIM
@@ -333,9 +344,9 @@ if HAS_TRITON:
                 gn0 = tl.zeros((DH,), dtype=tl.float32)
                 gn1 = tl.zeros((DH,), dtype=tl.float32)
 
-            du0 = tl.load(DU_OUT + 0 * BT_GDH + db + d).to(tl.float32)
-            dr00 = tl.sum(tl.where(c_idx == 5, tot, 0.0), axis=0)
-            dr01 = tl.sum(tl.where(c_idx == 6, tot, 0.0), axis=0)
+            du0 = tl.load(DU_OUT + 0 * role_stride + db + d).to(tl.float32)
+            dr00 = _control_value(tot, c_idx, 5, GATHER)
+            dr01 = _control_value(tot, c_idx, 6, GATHER)
             gn0 += (rc0_0 + dr00) * du0
             gn1 += (rc0_1 + dr01) * du0
             grc0_0 += du0 * r0; grc0_1 += du0 * r1
@@ -343,28 +354,28 @@ if HAS_TRITON:
 
             gdr10 = 0.0; gdr11 = 0.0; gdr20 = 0.0; gdr21 = 0.0
             if R == 3:
-                du1 = tl.load(DU_OUT + 1 * BT_GDH + db + d).to(tl.float32)
-                dr10 = tl.sum(tl.where(c_idx == 7, tot, 0.0), axis=0)
-                dr11 = tl.sum(tl.where(c_idx == 8, tot, 0.0), axis=0)
+                du1 = tl.load(DU_OUT + 1 * role_stride + db + d).to(tl.float32)
+                dr10 = _control_value(tot, c_idx, 7, GATHER)
+                dr11 = _control_value(tot, c_idx, 8, GATHER)
                 gn0 += (rc1_0 + dr10) * du1
                 gn1 += (rc1_1 + dr11) * du1
                 grc1_0 += du1 * r0; grc1_1 += du1 * r1
                 gdr10 = tl.sum(du1 * r0, axis=0); gdr11 = tl.sum(du1 * r1, axis=0)
 
-                du2 = tl.load(DU_OUT + 2 * BT_GDH + db + d).to(tl.float32)
-                dr20 = tl.sum(tl.where(c_idx == 9, tot, 0.0), axis=0)
-                dr21 = tl.sum(tl.where(c_idx == 10, tot, 0.0), axis=0)
+                du2 = tl.load(DU_OUT + 2 * role_stride + db + d).to(tl.float32)
+                dr20 = _control_value(tot, c_idx, 9, GATHER)
+                dr21 = _control_value(tot, c_idx, 10, GATHER)
                 gn0 += (rc2_0 + dr20) * du2
                 gn1 += (rc2_1 + dr21) * du2
                 grc2_0 += du2 * r0; grc2_1 += du2 * r1
                 gdr20 = tl.sum(du2 * r0, axis=0); gdr21 = tl.sum(du2 * r1, axis=0)
 
             y = tl.load(Y + db + d).to(tl.float32)
-            raw_t = tl.sum(tl.where(c_idx == 0, tot, 0.0), axis=0)
-            u0 = tl.sum(tl.where(c_idx == 1, tot, 0.0), axis=0)
-            u1 = tl.sum(tl.where(c_idx == 2, tot, 0.0), axis=0)
-            w0 = tl.sum(tl.where(c_idx == 3, tot, 0.0), axis=0)
-            w1 = tl.sum(tl.where(c_idx == 4, tot, 0.0), axis=0)
+            raw_t = _control_value(tot, c_idx, 0, GATHER)
+            u0 = _control_value(tot, c_idx, 1, GATHER)
+            u1 = _control_value(tot, c_idx, 2, GATHER)
+            w0 = _control_value(tot, c_idx, 3, GATHER)
+            w1 = _control_value(tot, c_idx, 4, GATHER)
 
             gy = w0 * gn0 + w1 * gn1
             gw0 = tl.sum(gn0 * y, axis=0)
@@ -433,13 +444,23 @@ if HAS_TRITON:
                 else:
                     inv_y = 0.0; s_y = 0.0; yh = tl.zeros((DH,), dtype=tl.float32)
 
-                dm0 = tl.sum(dctrl * wg0, axis=0)
-                dm1 = tl.sum(dctrl * wg1, axis=0)
-                drc0 = tl.sum(dctrl * wg2, axis=0)
-                drc1 = tl.sum(dctrl * wg3, axis=0)
-                dg01 = tl.sum(dctrl * wg4, axis=0)
-                df14 = tl.sum(dctrl * wg5, axis=0)
-                df15 = tl.sum(dctrl * wg6, axis=0)
+                if GATHER:
+                    dphi = tl.sum(wmat * dctrl[None, :], axis=1)
+                    dm0 = _control_value(dphi, c_idx, 0, True)
+                    dm1 = _control_value(dphi, c_idx, 1, True)
+                    drc0 = _control_value(dphi, c_idx, 2, True)
+                    drc1 = _control_value(dphi, c_idx, 3, True)
+                    dg01 = _control_value(dphi, c_idx, 4, True)
+                    df14 = _control_value(dphi, c_idx, 5, True)
+                    df15 = _control_value(dphi, c_idx, 6, True)
+                else:
+                    dm0 = tl.sum(dctrl * wg0, axis=0)
+                    dm1 = tl.sum(dctrl * wg1, axis=0)
+                    drc0 = tl.sum(dctrl * wg2, axis=0)
+                    drc1 = tl.sum(dctrl * wg3, axis=0)
+                    dg01 = tl.sum(dctrl * wg4, axis=0)
+                    df14 = tl.sum(dctrl * wg5, axis=0)
+                    df15 = tl.sum(dctrl * wg6, axis=0)
 
                 de0 = drc0 * (2.0 / ((e0 + 1.0) * (e0 + 1.0)))
                 de1 = drc1 * (2.0 / ((e1 + 1.0) * (e1 + 1.0)))
@@ -466,9 +487,9 @@ if HAS_TRITON:
             tl.store(GX_IN + xb + 0 * DH + d, gn0.to(GX_IN.dtype.element_ty), eviction_policy="evict_first")
             tl.store(GX_IN + xb + 1 * DH + d, gn1.to(GX_IN.dtype.element_ty), eviction_policy="evict_first")
 
-        tl.store(GP0_PART + chunk64 * (G * 5) + pb + c_idx, gp0_acc, mask=(c_idx < 5))
+        tl.store(GP0_PART + chunk_id * (G * 5) + pb + c_idx, gp0_acc, mask=(c_idx < 5))
         if HAS_GEO:
-            gb = chunk64 * (G * 7 * C_DIM) + wb
+            gb = chunk_id * (G * 7 * C_DIM) + wb
             tl.store(GWG_PART + gb + 0 * C_DIM + c_idx, gwg0, mask=c_mask)
             tl.store(GWG_PART + gb + 1 * C_DIM + c_idx, gwg1, mask=c_mask)
             tl.store(GWG_PART + gb + 2 * C_DIM + c_idx, gwg2, mask=c_mask)
@@ -477,7 +498,7 @@ if HAS_TRITON:
             tl.store(GWG_PART + gb + 5 * C_DIM + c_idx, gwg5, mask=c_mask)
             tl.store(GWG_PART + gb + 6 * C_DIM + c_idx, gwg6, mask=c_mask)
 
-        r_base = chunk64 * (R * gnd) + rc_g
+        r_base = chunk_id * (R * gnd) + rc_g
         tl.store(GRC_PART + r_base + 0 * gnd + 0 * DH + d, grc0_0)
         tl.store(GRC_PART + r_base + 0 * gnd + 1 * DH + d, grc0_1)
         if R == 3:
@@ -678,6 +699,14 @@ class _CLBS2StepFn(torch.autograd.Function):
         return _gtok_out, gy, d_p0, d_rc, d_wg, (dctrl_sem if ctx.has_sem else None), None, None, None, None, None, None
 
 
+def _s2_launch_options(bt: int, groups: int, dh: int, roles: int) -> tuple[bool, bool]:
+    # With one role, the largest per-group spans are the two streams and
+    # the 7x7 geometry gradient. There are at most bt partial gradients.
+    gather = _use_gather(roles)
+    narrow = gather and bt * groups * max(2 * dh, 7 * 7) < 2**31
+    return gather, narrow
+
+
 if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_step"):
     @torch.library.custom_op("clean_clb::s2_direct_step", mutates_args=())
     def _clb_s2_direct_step_op(
@@ -706,11 +735,13 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_
         ctrl_out = torch.empty((B, T, G, c_dim), device=yc.device, dtype=torch.float16)
 
         chunk_t, n_chunks = _pick_bwd_chunk(BT, G)
+        gather, narrow = _s2_launch_options(BT, G, Dh, R)
         _clb_s2_step_fwd_kernel[(n_chunks * G,)](
             x_hat_in.contiguous(), scale_in.contiguous(), yc, p0c, rcc, wgc, cdc,
             x_hat_out, scale_out, u_out, ctrl_out,
             BT, BT * G * Dh,
-            G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=16, CHUNK_T=chunk_t,
+            G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=8 if gather else 16, CHUNK_T=chunk_t,
+            GATHER=gather, NARROW=narrow,
             INV_2DH=1.0 / (2 * Dh), INV_DH=1.0 / Dh,
             EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg),
             HAS_SEM=has_sem, HAS_GEO=has_geo,
@@ -762,6 +793,7 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_
         gwg_part = torch.empty((n_chunks, G, 7, c_dim), device=yc.device, dtype=torch.float32) if has_geo else gp0_part
         grc_part = torch.empty((n_chunks, R, G, 2, Dh), device=yc.device, dtype=torch.float32)
 
+        gather, narrow = _s2_launch_options(BT, G, Dh, R)
         _clb_s2_step_bwd_kernel[(n_chunks * G,)](
             x_hat_out.contiguous(), scale_out.contiguous(), yc, ctrl_out.contiguous(),
             rcc, w_geo.contiguous() if has_geo else yc,
@@ -769,7 +801,8 @@ if HAS_TRITON and not hasattr(getattr(torch.ops, "clean_clb", None), "s2_direct_
             x_hat_out, scale_out, gx_in, gy,
             dctrl_sem if has_sem else gp0_part, gp0_part, gwg_part, grc_part,
             BT, BT * G * Dh,
-            G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=16, CHUNK_T=chunk_t,
+            G=G, DH=Dh, R=R, C_DIM=c_dim, C_PAD=8 if gather else 16, CHUNK_T=chunk_t,
+            GATHER=gather, NARROW=narrow,
             INV_2DH=1.0 / (2 * Dh), INV_DH=1.0 / Dh,
             EPS_POS=float(eps_pos), EPS_NEG=float(eps_neg),
             HAS_GX_OUT=has_gx_out, HAS_SEM=bool(has_sem), HAS_GEO=has_geo,
