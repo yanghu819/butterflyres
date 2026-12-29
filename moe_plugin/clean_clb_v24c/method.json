@@ -1,0 +1,24 @@
+{
+  "name": "clean_clb_v24c",
+  "title": "Clean-CLB v24-C: Unified Dimension-Invariant RMS-Ball W_2 Pure-Residual MIMO Bus (M3 fse=0 rh=32)",
+  "paper": {
+    "title": "ButterflyRes: Orthogonal Multi-Stream Residual Working Memory via Closed-Loop Cayley Rotations",
+    "url": "https://github.com/yanghu819/butterflyres"
+  },
+  "options": {
+    "streams": 4,
+    "dh": 64,
+    "rank_h": 32,
+    "alpha_ctrl": 0.125,
+    "eps_pos": 0.08,
+    "eps_neg": 0.4,
+    "dual_moe_write": 1,
+    "full_stream_enc": 0
+  },
+  "debug_options": {
+    "streams": 4,
+    "dh": 16,
+    "rank_h": 8
+  },
+  "calibrate": "shared_expert_width"
+}
